@@ -75,11 +75,32 @@ try {
 
   // 正しい鍵
   await page.goto(`${BASE}/screen?key=${encodeURIComponent(KEY)}`);
-  await page.waitForSelector("text=毎回どちらかに投票");
+  await page.waitForSelector(".lobby-count");
+  // 「毎回どちらかに投票」はスマホにだけ出す（スクリーンのロビーには出さない。SPEC 3章）
+  check("スクリーンのロビーに「毎回どちらかに投票」を出さない", !(await text()).includes("毎回どちらかに投票"));
   check("アドレスバーから鍵が消える", !page.url().includes("key="), page.url().replace(KEY, "***"));
   await page.waitForSelector("text=オンライン");
-  check("ロビーにQR", (await page.locator(".lobby-qr svg path").count()) === 1);
-  check("ロビーに /vote のURL", (await text()).includes("/vote"));
+  // ロビーにはQRを置かない。QRは「QRコード」ボタンで開く小窓だけで出す
+  check("ロビーにQRを置かない", (await page.locator("svg path").count()) === 0);
+
+  // 「QRコード」ボタンで大きなQRを出す。どのキーでも閉じるだけで、裏で進行は進まない
+  await page.locator("button", { hasText: "QRコード" }).click();
+  await page.waitForSelector(".qr-modal");
+  await page.waitForTimeout(500); // 開くときの拡大の動きが終わってから測る
+  check("「QRコード」で大きなQRを出す", (await page.locator(".qr-modal svg path").count()) === 1);
+  check("小窓に /vote のURL", (await page.locator(".qr-modal").innerText()).includes("/vote"));
+  const qrSize = await page.locator(".qr-modal-box").evaluate((e) => e.getBoundingClientRect().width);
+  check("大きなQRは画面の高さの8割ほど", qrSize >= 1080 * 0.8, `${Math.round(qrSize)}px`);
+  const revBefore = drive("state").rev;
+  await page.keyboard.press("Space");
+  await page.waitForSelector(".qr-modal", { state: "detached", timeout: 2000 });
+  await page.waitForTimeout(400);
+  check("QRを開いている間の Space は閉じるだけ", drive("state").rev === revBefore);
+  await page.keyboard.press("q");
+  await page.waitForSelector(".qr-modal", { timeout: 2000 });
+  await page.locator(".qr-modal").click();
+  await page.waitForSelector(".qr-modal", { state: "detached", timeout: 2000 });
+  check("Q で開き、クリックで閉じる", true);
   await shot("01-lobby");
   check("ロビーに音テスト（フォルダ未選択は効果音のみ）", (await page.locator("button", { hasText: "音テスト（効果音のみ）" }).count()) === 1);
 
