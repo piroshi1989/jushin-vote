@@ -1013,6 +1013,8 @@ p {
 }
 /* 左に大きなQR、右に案内。縦に積むと画面の高さが足りずQRが小さくなるため横に並べる */
 .qr-modal-card {
+  max-width: 96cqw;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 3cqw;
@@ -1036,14 +1038,16 @@ p {
 }
 /* QrCode は周りに白い余白を持っているので、箱には余白を足さない */
 .qr-modal-box {
-  width: 48cqw;
-  height: 48cqw;
+  width: 44cqw;
+  height: 44cqw;
   background: var(--white);
   border-radius: 1.6cqw;
   overflow: hidden;
 }
+/* 本番の URL（jushin-vote.sub-pharm.workers.dev/vote）は長いので、折り返さずに1行で収まる大きさにする */
 .qr-modal-url {
-  font-size: 2.4cqw;
+  white-space: nowrap;
+  font-size: 1.9cqw;
   font-weight: 900;
   background: var(--white);
   border-radius: 0.8cqw;
@@ -1058,15 +1062,15 @@ p {
 }
 .qr-modal-close {
   position: absolute;
-  top: 1.6cqw;
-  right: 2cqw;
-  width: 4cqw;
-  height: 4cqw;
+  top: 0.5cqw;
+  right: 1cqw;
+  width: 3cqw;
+  height: 3cqw;
   border-radius: 50%;
   border: 0.25cqw solid var(--white);
   background: transparent;
   color: var(--white);
-  font-size: 2.4cqw;
+  font-size: 1.8cqw;
   line-height: 1;
   cursor: pointer;
 }
