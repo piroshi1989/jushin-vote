@@ -238,6 +238,11 @@ const resultLines = computed(() => {
 .logo {
   font-weight: 900;
   letter-spacing: 0.04em;
+  /* /screen の札と同じ、黒地に黄色の文字 */
+  background: var(--black);
+  color: var(--yellow);
+  border-radius: 8px;
+  padding: 2px 10px;
 }
 .conn {
   background: var(--black);
@@ -293,6 +298,8 @@ const resultLines = computed(() => {
   color: var(--white);
   border-radius: 14px;
   padding: 8px 16px;
+  /* /screen の案内板と同じ影 */
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.22);
 }
 .sign-no {
   color: var(--yellow);

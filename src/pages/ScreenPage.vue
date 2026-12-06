@@ -7,7 +7,9 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vu
 import { allowedOps } from "../../shared/ops";
 import type { ServerMessage } from "../../shared/protocol";
 import type { Command, GameState, RoomView, StagesConfig } from "../../shared/types";
+import CountdownRing from "../components/CountdownRing.vue";
 import QrCode from "../components/QrCode.vue";
+import StageTrack from "../components/StageTrack.vue";
 import { forgetAdminKey, takeAdminKey } from "../lib/adminKey";
 import { type ConnStatus, RoomConnection, wsUrl } from "../lib/connection";
 import {
@@ -630,14 +632,25 @@ function soundTest() {
         <img class="bg" src="/rules.png" alt="" />
       </template>
 
-      <!-- 案内板 -->
-      <div v-else-if="phase === 'intro'" class="center">
-        <p v-if="view.isRetry" class="retry">{{ view.stageNo }}番に戻された…</p>
-        <div class="sign big-sign">
-          <span class="sign-no">{{ view.stageNo }}<small>番</small></span>
-          <span class="sign-title">{{ view.stageTitle }}</span>
+      <!-- 案内板：上に呼び出し表示板（場面の進み具合）、中央に「3番 検査」 -->
+      <div v-else-if="phase === 'intro'" class="center intro" :class="{ 'is-retry': view.isRetry }">
+        <StageTrack
+          class="intro-track"
+          size="big"
+          :total="view.totalStages"
+          :current="view.stageNo"
+          :titles="cfg.stages.map((s) => s.title)"
+          :advance="!view.isRetry && view.stageNo > 1"
+          :retry="view.isRetry"
+        />
+        <div class="intro-main">
+          <p v-if="view.isRetry" class="retry">{{ view.stageNo }}番に戻された…</p>
+          <div class="sign big-sign">
+            <span class="sign-no">{{ view.stageNo }}<small>番</small></span>
+            <span class="sign-title">{{ view.stageTitle }}</span>
+          </div>
+          <p v-if="view.isRetry" class="sub attempt">{{ view.attemptNo }}本目</p>
         </div>
-        <p v-if="view.isRetry" class="sub">{{ view.attemptNo }}本目</p>
       </div>
 
       <template v-else-if="phase === 'playing'">
@@ -658,8 +671,9 @@ function soundTest() {
         </button>
       </template>
 
-      <div v-else-if="phase === 'prompt'" class="dim center">
+      <div v-else-if="phase === 'prompt'" class="dim center prompt">
         <p class="question"><span class="q-anomaly">異変あり？</span> <span class="q-normal">異変なし？</span></p>
+        <p class="prompt-sub">まもなく投票開始</p>
       </div>
 
       <div v-else-if="phase === 'voting'" class="dim center voting">
@@ -668,7 +682,7 @@ function soundTest() {
           <span class="sign-title">{{ view.stageTitle }}</span>
           <span v-if="view.revote > 0" class="sign-tag">再投票</span>
         </div>
-        <p class="countdown" :class="{ hurry: remaining <= 5 }">{{ remaining }}</p>
+        <CountdownRing class="countdown" :remaining="remaining" :total="cfg.timings.votingSec" />
         <template v-if="manual">
           <p class="hands">挙手してください</p>
           <p class="hands-sub"><span class="l-anomaly">異変あり？</span>　<span class="l-normal">異変なし？</span></p>
@@ -689,9 +703,17 @@ function soundTest() {
       </div>
 
       <div v-else-if="phase === 'result' && headline" class="center result" :class="`tone-${headline.tone}`">
-        <div class="sign small-sign">
-          <span class="sign-no">{{ view.stageNo }}<small>番</small></span>
-          <span class="sign-title">{{ view.stageTitle }}</span>
+        <div class="hdr">
+          <div class="sign small-sign">
+            <span class="sign-no">{{ view.stageNo }}<small>番</small></span>
+            <span class="sign-title">{{ view.stageTitle }}</span>
+          </div>
+          <StageTrack
+            :total="view.totalStages"
+            :current="view.stageNo"
+            :cleared="view.outcome?.kind === 'correct' || view.outcome?.kind === 'exhausted'"
+            :retry="view.outcome?.kind === 'wrong'"
+          />
         </div>
         <p class="head">{{ headline.head }}</p>
         <p class="sub">{{ headline.sub }}</p>
@@ -711,15 +733,33 @@ function soundTest() {
       </div>
 
       <div v-else-if="phase === 'reveal'" class="center reveal">
-        <div class="sign small-sign">
-          <span class="sign-no">{{ view.stageNo }}<small>番</small></span>
-          <span class="sign-title">{{ view.stageTitle }}</span>
+        <div class="hdr">
+          <div class="sign small-sign">
+            <span class="sign-no">{{ view.stageNo }}<small>番</small></span>
+            <span class="sign-title">{{ view.stageTitle }}</span>
+          </div>
+          <StageTrack
+            :total="view.totalStages"
+            :current="view.stageNo"
+            :cleared="view.outcome?.kind === 'correct' || view.outcome?.kind === 'exhausted'"
+          />
         </div>
-        <p class="label">正解</p>
-        <p class="answer">{{ view.answer?.text ?? "" }}</p>
+        <div class="answer-card">
+          <p class="label">
+            正解
+            <span
+              v-if="view.answer"
+              class="truth-chip"
+              :class="view.answer.isAnomaly ? 'is-anomaly' : 'is-normal'"
+            >{{ view.answer.isAnomaly ? CHOICE_LABEL.anomaly : CHOICE_LABEL.normal }}</span>
+          </p>
+          <p class="answer">{{ view.answer?.text ?? "" }}</p>
+        </div>
+        <p v-if="headline" class="next">{{ headline.sub }}</p>
       </div>
 
       <div v-else-if="phase === 'ending'" class="center ending">
+        <StageTrack :total="view.totalStages" :current="view.totalStages" all-done />
         <img class="ending-title" src="/title.png" alt="" />
         <p class="head">全ステージクリア</p>
       </div>
@@ -1012,7 +1052,7 @@ p {
   display: none;
 }
 
-/* 案内板 */
+/* 案内板：黒地に黄色の番号、白の場面名。左に黄色の帯を入れて、病院の番号案内の札に見せる */
 .sign {
   display: inline-flex;
   align-items: center;
@@ -1021,26 +1061,41 @@ p {
   color: var(--white);
   border-radius: 1.4cqw;
   padding: 1cqw 3cqw;
+  box-shadow: 0 0.5cqw 0 rgba(0, 0, 0, 0.22);
 }
 .sign-no {
   color: var(--yellow);
   font-weight: 900;
   line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 .sign-title {
   font-weight: 900;
+  line-height: 1.1;
+}
+.big-sign {
+  gap: 2.4cqw;
+  padding: 1.2cqw 4.5cqw 1.6cqw 4cqw;
+  border-radius: 2cqw;
+  /* 黄色のすき間をあけて黒の外枠。案内の札に見せる */
+  outline: 0.5cqw solid var(--black);
+  outline-offset: 0.6cqw;
 }
 .big-sign .sign-no {
-  font-size: 14cqw;
+  font-size: 15cqw;
+  letter-spacing: -0.04em;
 }
 .big-sign .sign-no small {
   font-size: 5cqw;
+  margin-left: 0.4cqw;
+  letter-spacing: 0;
 }
 .big-sign .sign-title {
-  font-size: 7cqw;
+  font-size: 7.5cqw;
 }
 .small-sign {
   padding: 0.5cqw 2cqw;
+  gap: 1cqw;
 }
 .small-sign .sign-no {
   font-size: 4cqw;
@@ -1062,9 +1117,57 @@ p {
   font-size: 6cqw;
   color: var(--red);
   font-weight: 900;
+  line-height: 1.1;
 }
 .sub {
   font-size: 3cqw;
+}
+
+/* intro：上に表示板、中央に案内板 */
+.intro {
+  justify-content: flex-start;
+  padding-top: 4.5cqw;
+  gap: 0;
+}
+.intro-track {
+  flex: none;
+  animation: slide-down 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+/* 表示板の下の残りの高さの真ん中に案内板を置く */
+.intro-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 2cqw;
+}
+.intro .big-sign {
+  animation: pop 0.5s 0.15s cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+}
+.intro.is-retry .retry {
+  animation: shake-in 0.6s 0.1s ease-out both;
+}
+.intro.is-retry .big-sign .sign-no {
+  font-size: 12cqw;
+}
+.intro.is-retry .big-sign .sign-title {
+  font-size: 6cqw;
+}
+.intro .attempt {
+  background: var(--black);
+  color: var(--yellow);
+  border-radius: 999px;
+  padding: 0.3cqw 2.4cqw;
+  animation: pop 0.4s 0.4s ease-out both;
+}
+
+/* result・reveal の上の行：案内板と表示板を横に並べる */
+.hdr {
+  display: flex;
+  align-items: center;
+  gap: 1.6cqw;
+  animation: slide-down 0.35s ease-out both;
 }
 
 /* 再生中 */
@@ -1123,34 +1226,47 @@ p {
   background: rgba(0, 0, 0, 0.82);
   color: var(--white);
 }
+/* prompt：赤と青の札を左右から出す */
 .question {
+  display: flex;
+  gap: 3cqw;
   font-size: 7cqw;
   font-weight: 900;
+  line-height: 1;
 }
-.q-anomaly {
-  color: #ff5a4f;
+.question span {
+  border-radius: 1.6cqw;
+  padding: 1.6cqw 3cqw;
+  color: var(--white);
 }
-.q-normal {
-  color: #5c9bff;
+.question .q-anomaly {
+  background: var(--red);
+  animation: from-left 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+.question .q-normal {
+  background: var(--blue);
+  animation: from-right 0.45s 0.12s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+.prompt-sub {
+  font-size: 3.2cqw;
+  color: var(--yellow);
+  animation: blink 0.8s ease-in-out infinite alternate;
 }
 .voting {
-  gap: 1.5cqw;
+  gap: 1.4cqw;
 }
-.countdown {
-  font-size: 12cqw;
-  font-weight: 900;
-  line-height: 1;
-  color: var(--yellow);
-  font-variant-numeric: tabular-nums;
+.voting .small-sign {
+  animation: slide-down 0.35s ease-out both;
 }
-.countdown.hurry {
-  color: #ff5a4f;
+.voting .countdown {
+  animation: pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
 }
 .votes {
   font-size: 3cqw;
 }
 .votes strong {
   font-size: 4.5cqw;
+  color: var(--yellow);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1209,31 +1325,223 @@ p {
   color: var(--blue);
 }
 
-/* 結果 */
+/* 結果：見出しを札にして、ポンと出す。外れは赤で震わせる */
 .head {
   font-size: 8cqw;
   font-weight: 900;
   line-height: 1.15;
 }
+.result {
+  gap: 1.6cqw;
+}
+.result .hdr {
+  margin-bottom: 1cqw;
+}
+.result .head {
+  font-size: 8.5cqw;
+  border-radius: 2cqw;
+  padding: 0.6cqw 4cqw 0.9cqw;
+  animation: pop 0.5s 0.1s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+}
+.tone-good .head {
+  background: var(--black);
+  color: var(--yellow);
+  rotate: -2deg;
+}
 .tone-bad .head {
-  color: var(--red);
+  background: var(--red);
+  color: var(--white);
+  animation:
+    pop 0.4s 0.1s ease-out both,
+    shake 0.5s 0.5s ease-in-out;
+}
+.tone-neutral .head {
+  background: var(--white);
+  border: 0.4cqw solid var(--black);
+}
+.result .sub {
+  font-size: 3.6cqw;
+  animation: rise 0.4s 0.35s ease-out both;
+}
+.result .tug {
+  animation: rise 0.4s 0.45s ease-out both;
 }
 .judge {
   font-size: 2.4cqw;
+  animation: rise 0.4s 0.55s ease-out both;
+}
+
+/* 答え合わせ：白い札に大きく。会場の後ろからも読めるように */
+.reveal {
+  gap: 4cqw;
+}
+.answer-card {
+  position: relative;
+  max-width: 86cqw;
+  background: var(--white);
+  border: 0.6cqw solid var(--black);
+  border-radius: 2cqw;
+  padding: 3.4cqw 4cqw 2.6cqw;
+  box-shadow: 0 0.8cqw 0 rgba(0, 0, 0, 0.25);
+  animation: pop 0.5s 0.1s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
 }
 .reveal .label {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translate(-50%, -55%);
+  display: flex;
+  align-items: center;
+  gap: 1cqw;
+  white-space: nowrap;
   background: var(--black);
   color: var(--yellow);
   border-radius: 999px;
-  padding: 0.4cqw 3cqw;
+  padding: 0.4cqw 1cqw 0.4cqw 3cqw;
   font-size: 3cqw;
 }
+.truth-chip {
+  border-radius: 999px;
+  padding: 0.1cqw 1.4cqw;
+  font-size: 2.4cqw;
+  color: var(--white);
+}
+.truth-chip.is-anomaly {
+  background: var(--red);
+}
+.truth-chip.is-normal {
+  background: var(--blue);
+}
 .reveal .answer {
-  font-size: 5.5cqw;
+  font-size: 6.4cqw;
   font-weight: 900;
   line-height: 1.3;
+  /* 折り返しを文節の切れ目にする（Chrome）。行の長さもそろえる */
+  word-break: auto-phrase;
+  text-wrap: balance;
+}
+.reveal .next {
+  font-size: 3cqw;
+  animation: rise 0.4s 0.6s ease-out both;
+}
+.reveal .next::before {
+  content: "▶ ";
+}
+
+/* 終わり */
+.ending {
+  gap: 1.6cqw;
 }
 .ending-title {
-  width: 55cqw;
+  width: 50cqw;
+  animation: pop 0.6s 0.2s ease-out both;
+}
+.ending .head {
+  background: var(--black);
+  color: var(--yellow);
+  border-radius: 2cqw;
+  padding: 0.4cqw 4cqw 0.7cqw;
+  font-size: 7cqw;
+  animation: pop 0.5s 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+}
+
+/* ---- 入りの動き（短く。2秒の intro・prompt の中で終わる長さ） ---- */
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes slide-down {
+  from {
+    opacity: 0;
+    transform: translateY(-120%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(1.5cqw);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-40cqw);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes from-right {
+  from {
+    opacity: 0;
+    transform: translateX(40cqw);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes shake {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  20%,
+  60% {
+    translate: -1cqw 0;
+  }
+  40%,
+  80% {
+    translate: 1cqw 0;
+  }
+}
+@keyframes shake-in {
+  0% {
+    opacity: 0;
+    translate: 0 -2cqw;
+  }
+  30% {
+    opacity: 1;
+    translate: 0 0;
+  }
+  45%,
+  75% {
+    translate: -1cqw 0;
+  }
+  60%,
+  90% {
+    translate: 1cqw 0;
+  }
+  100% {
+    translate: 0 0;
+  }
+}
+@keyframes blink {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage * {
+    animation: none !important;
+  }
 }
 </style>

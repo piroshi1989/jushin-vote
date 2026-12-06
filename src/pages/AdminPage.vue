@@ -402,6 +402,11 @@ p {
 .logo {
   font-weight: 900;
   letter-spacing: 0.04em;
+  /* /screen の札と同じ、黒地に黄色の文字 */
+  background: var(--black);
+  color: var(--yellow);
+  border-radius: 8px;
+  padding: 2px 10px;
 }
 .conn {
   background: var(--black);
