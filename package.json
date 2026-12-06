@@ -14,6 +14,8 @@
     "loadtest": "node scripts/loadtest.mjs",
     "smoke:vote": "node scripts/smoke-vote.mjs",
     "smoke:screen": "node scripts/smoke-screen.mjs",
+    "smoke:manual": "node scripts/smoke-manual.mjs",
+    "smoke:admin": "node scripts/smoke-admin.mjs",
     "drive": "node scripts/drive.mjs"
   },
   "dependencies": {

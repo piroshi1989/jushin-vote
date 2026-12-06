@@ -11,9 +11,9 @@ const path = location.pathname.replace(/\/+$/, "");
 if (path === "/screen" || path === "/admin") takeAdminKey();
 
 const ScreenPage = defineAsyncComponent(() => import("./pages/ScreenPage.vue"));
-const NotReadyPage = defineAsyncComponent(() => import("./pages/NotReadyPage.vue"));
+const AdminPage = defineAsyncComponent(() => import("./pages/AdminPage.vue"));
 
-const page = path === "/screen" ? ScreenPage : path === "/admin" ? NotReadyPage : VotePage;
+const page = path === "/screen" ? ScreenPage : path === "/admin" ? AdminPage : VotePage;
 </script>
 
 <template>
