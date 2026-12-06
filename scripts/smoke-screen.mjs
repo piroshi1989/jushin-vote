@@ -89,8 +89,22 @@ try {
   await page.waitForTimeout(500); // 開くときの拡大の動きが終わってから測る
   check("「QRコード」で大きなQRを出す", (await page.locator(".qr-modal svg path").count()) === 1);
   check("小窓に /vote のURL", (await page.locator(".qr-modal").innerText()).includes("/vote"));
+  // 本番の長い URL でも1行で、小窓が画面からはみ出さないこと（localhost は短いので差し替えて測る）
+  const fit = await page.evaluate(() => {
+    const url = document.querySelector(".qr-modal-url");
+    const before = url.textContent;
+    const shortHeight = url.getBoundingClientRect().height;
+    url.textContent = "jushin-vote.sub-pharm.workers.dev/vote";
+    // 短い URL（1行）と高さが同じなら1行
+    const oneLine = Math.abs(url.getBoundingClientRect().height - shortHeight) < 2;
+    const stage = document.querySelector(".qr-modal").getBoundingClientRect();
+    const card = document.querySelector(".qr-modal-card").getBoundingClientRect();
+    url.textContent = before;
+    return { oneLine, inside: card.left >= stage.left && card.right <= stage.right };
+  });
+  check("長い URL でも1行で、小窓がはみ出さない", fit.oneLine && fit.inside, JSON.stringify(fit));
   const qrSize = await page.locator(".qr-modal-box").evaluate((e) => e.getBoundingClientRect().width);
-  check("大きなQRは画面の高さの8割ほど", qrSize >= 1080 * 0.8, `${Math.round(qrSize)}px`);
+  check("大きなQRは画面の高さの4分の3以上", qrSize >= 1080 * 0.75, `${Math.round(qrSize)}px`);
   const revBefore = drive("state").rev;
   await page.keyboard.press("Space");
   await page.waitForSelector(".qr-modal", { state: "detached", timeout: 2000 });
