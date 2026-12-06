@@ -301,6 +301,18 @@ function onKeyDown(e: KeyboardEvent) {
   const target = e.target as HTMLElement | null;
   if (target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;
   const key = e.code;
+  // QRの大きな表示が開いている間は、どのキーでも閉じるだけにする（裏で進行が進まないように）
+  if (qrOpen.value) {
+    qrOpen.value = false;
+    e.preventDefault();
+    return;
+  }
+  if (key === "KeyQ") {
+    qrOpen.value = true;
+    e.preventDefault();
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    return;
+  }
   const entry = KEY_COMMANDS[key];
   if (entry && key === "Space" && needsClick.value && view.value?.phase === "playing") {
     // 自動再生が止められているときの Space は「再生」にする（動画を見せずに投票へ進まないように）
@@ -463,6 +475,8 @@ const videoVisible = computed(
   () => phase.value === "playing" || phase.value === "prompt" || phase.value === "voting",
 );
 const voteUrl = `${location.origin}/vote`;
+/** QRを画面いっぱいに出す小窓（「QRコード」ボタン、隅のQRのクリック、Q キーで開く。どのキー・クリックでも閉じる） */
+const qrOpen = ref(false);
 const voteUrlText = `${location.host}/vote`;
 
 const captions = computed(() => {
@@ -618,13 +632,8 @@ function soundTest() {
       <template v-if="phase === 'lobby' || !view">
         <img class="bg" src="/title.png" alt="" />
         <div class="lobby-note">
-          <p class="lobby-rule">異変があっても、なくても、<br />毎回どちらかに投票</p>
           <p class="lobby-count">参加 <strong>{{ presence }}</strong> 人</p>
           <p v-if="cfg.wifi" class="lobby-wifi">Wi‑Fi {{ cfg.wifi.ssid }} ／ {{ cfg.wifi.password }}</p>
-        </div>
-        <div class="lobby-qr">
-          <div class="qr-box"><QrCode :value="voteUrl" /></div>
-          <p class="qr-url">{{ voteUrlText }}</p>
         </div>
       </template>
 
@@ -815,7 +824,13 @@ function soundTest() {
       </div>
 
       <!-- 進行中も隅にQRを出し続ける -->
-      <div v-if="view && phase !== 'lobby'" class="corner-qr">
+      <div
+        v-if="view && phase !== 'lobby'"
+        class="corner-qr"
+        role="button"
+        title="クリックでQRを大きく出す（Q）"
+        @click="qrOpen = true"
+      >
         <div class="qr-box"><QrCode :value="voteUrl" /></div>
         <p>参加 {{ presence }}人</p>
       </div>
@@ -830,6 +845,9 @@ function soundTest() {
         </button>
         <span v-if="muted" class="muted-badge">消音</span>
         <span v-if="keyFlash" class="key-flash" :class="{ ng: !keyFlash.ok }">{{ keyFlash.text }}</span>
+        <button v-if="phase === 'lobby' || !view" type="button" class="pick small" @click="qrOpen = true">
+          QRコード（Q）
+        </button>
         <template v-if="phase === 'lobby' || !view || files.size === 0">
           <button type="button" class="pick small" @click="pickFolder">
             {{ files.size === 0 ? "動画フォルダを選ぶ" : "選び直す" }}
@@ -864,6 +882,19 @@ function soundTest() {
             </ul>
           </details>
         </template>
+      </div>
+
+      <!-- QRの大きな表示。観客が後ろの席からも読み取れるように画面の高さいっぱいに出す -->
+      <div v-if="qrOpen" class="qr-modal" role="dialog" aria-label="参加用のQRコード" @click="qrOpen = false">
+        <div class="qr-modal-card">
+          <div class="qr-modal-box"><QrCode :value="voteUrl" /></div>
+          <div class="qr-modal-text">
+            <p class="qr-modal-head">スマホで<br />読み取って<br />参加</p>
+            <p class="qr-modal-url">{{ voteUrlText }}</p>
+            <p class="qr-modal-count">参加 <strong>{{ presence }}</strong> 人</p>
+          </div>
+        </div>
+        <button type="button" class="qr-modal-close" aria-label="閉じる">×</button>
       </div>
 
       <input
@@ -940,15 +971,6 @@ p {
   flex-direction: column;
   gap: 0.8cqw;
 }
-.lobby-rule {
-  background: var(--black);
-  color: var(--yellow);
-  border-radius: 1cqw;
-  padding: 1cqw 1.4cqw;
-  font-size: 1.9cqw;
-  line-height: 1.4;
-  white-space: nowrap;
-}
 .lobby-count {
   font-size: 1.8cqw;
 }
@@ -958,29 +980,10 @@ p {
 .lobby-wifi {
   font-size: 1.3cqw;
 }
-.lobby-qr {
-  position: absolute;
-  right: 2cqw;
-  bottom: 1.5cqw;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.4cqw;
-}
-.lobby-qr .qr-box {
-  width: 14cqw;
-  height: 14cqw;
-}
 .qr-box {
   background: var(--white);
   border-radius: 0.6cqw;
   overflow: hidden;
-}
-.qr-url {
-  background: var(--white);
-  border-radius: 0.4cqw;
-  padding: 0.2cqw 0.8cqw;
-  font-size: 1.2cqw;
 }
 
 /* 進行中の隅のQR */
@@ -993,6 +996,79 @@ p {
   align-items: center;
   gap: 0.3cqw;
   font-size: 1cqw;
+}
+.corner-qr {
+  cursor: pointer;
+}
+/* QRの大きな表示 */
+.qr-modal {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.78);
+  cursor: pointer;
+  animation: fade-in 0.2s ease-out both;
+}
+/* 左に大きなQR、右に案内。縦に積むと画面の高さが足りずQRが小さくなるため横に並べる */
+.qr-modal-card {
+  display: flex;
+  align-items: center;
+  gap: 3cqw;
+  background: var(--yellow);
+  color: var(--black);
+  border-radius: 2.4cqw;
+  padding: 2cqw 4cqw 2cqw 2cqw;
+  box-shadow: 0 1.5cqw 4cqw rgba(0, 0, 0, 0.6);
+  animation: pop 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+}
+.qr-modal-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2cqw;
+}
+.qr-modal-head {
+  font-size: 4.4cqw;
+  font-weight: 900;
+  line-height: 1.25;
+}
+/* QrCode は周りに白い余白を持っているので、箱には余白を足さない */
+.qr-modal-box {
+  width: 48cqw;
+  height: 48cqw;
+  background: var(--white);
+  border-radius: 1.6cqw;
+  overflow: hidden;
+}
+.qr-modal-url {
+  font-size: 2.4cqw;
+  font-weight: 900;
+  background: var(--white);
+  border-radius: 0.8cqw;
+  padding: 0.3cqw 1.4cqw;
+}
+.qr-modal-count {
+  font-size: 2cqw;
+  font-weight: 900;
+}
+.qr-modal-count strong {
+  font-size: 3cqw;
+}
+.qr-modal-close {
+  position: absolute;
+  top: 1.6cqw;
+  right: 2cqw;
+  width: 4cqw;
+  height: 4cqw;
+  border-radius: 50%;
+  border: 0.25cqw solid var(--white);
+  background: transparent;
+  color: var(--white);
+  font-size: 2.4cqw;
+  line-height: 1;
+  cursor: pointer;
 }
 .corner-qr .qr-box {
   width: 6.5cqw;
@@ -1624,6 +1700,14 @@ p {
 }
 
 /* ---- 入りの動き（短く。2秒の intro・prompt の中で終わる長さ） ---- */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
 @keyframes pop {
   from {
     opacity: 0;
