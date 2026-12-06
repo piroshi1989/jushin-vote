@@ -646,7 +646,8 @@ function soundTest() {
         />
         <div class="intro-main">
           <p v-if="view.isRetry" class="retry">{{ view.stageNo }}番に戻された…</p>
-          <div class="sign big-sign">
+          <!-- 場面名が長い（「診察（結果説明）」など）と横にはみ出すので、文字数で大きさを決める（--len） -->
+          <div class="sign big-sign" :style="{ '--len': view.stageTitle.length }">
             <span class="sign-no">{{ view.stageNo }}<small>番</small></span>
             <span class="sign-title">{{ view.stageTitle }}</span>
           </div>
@@ -1194,15 +1195,31 @@ p {
 }
 .intro .big-sign {
   animation: pop 0.5s 0.15s cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+  gap: 3cqw;
+  padding: 1cqw 5cqw 1.6cqw 4.5cqw;
+}
+/* intro の案内板は画面いっぱいに大きく。場面名は4文字までは 11cqw、長いと横幅に収まるよう小さくする */
+.intro .big-sign .sign-no {
+  font-size: 22cqw;
+}
+.intro .big-sign .sign-no small {
+  font-size: 7cqw;
+}
+.intro .big-sign .sign-title {
+  font-size: min(11cqw, calc(56cqw / var(--len, 4)));
 }
 .intro.is-retry .retry {
   animation: shake-in 0.6s 0.1s ease-out both;
 }
+/* やり直しは「戻された…」と「2本目」も出すので、少しだけ小さく */
 .intro.is-retry .big-sign .sign-no {
-  font-size: 12cqw;
+  font-size: 16cqw;
+}
+.intro.is-retry .big-sign .sign-no small {
+  font-size: 5.5cqw;
 }
 .intro.is-retry .big-sign .sign-title {
-  font-size: 6cqw;
+  font-size: min(8.5cqw, calc(52cqw / var(--len, 4)));
 }
 .intro .attempt {
   background: var(--black);
@@ -1277,17 +1294,24 @@ p {
   color: var(--white);
 }
 /* prompt：赤と青の札を左右から出す */
+/* スマホの2つのボタンと同じ見た目の大きな札。画面の横幅いっぱいに2枚並べる */
 .question {
   display: flex;
   gap: 3cqw;
-  font-size: 7cqw;
+  font-size: 7.6cqw;
   font-weight: 900;
   line-height: 1;
 }
 .question span {
-  border-radius: 1.6cqw;
-  padding: 1.6cqw 3cqw;
+  display: grid;
+  place-items: center;
+  width: 44cqw;
+  height: 26cqw;
+  border-radius: 2.4cqw;
+  border: 0.5cqw solid var(--white);
+  box-shadow: 0 1.2cqw 3cqw rgba(0, 0, 0, 0.55);
   color: var(--white);
+  white-space: nowrap;
 }
 .question .q-anomaly {
   background: var(--red);
@@ -1298,7 +1322,7 @@ p {
   animation: from-right 0.45s 0.12s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
 }
 .prompt-sub {
-  font-size: 3.2cqw;
+  font-size: 3.6cqw;
   color: var(--yellow);
   animation: blink 0.8s ease-in-out infinite alternate;
 }
