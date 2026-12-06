@@ -19,6 +19,8 @@
 html,
 body {
   margin: 0;
+  /* ダブルタップでの拡大を、ボタン以外の場所でも止める */
+  touch-action: manipulation;
   height: 100%;
   background: var(--yellow);
   color: var(--black);

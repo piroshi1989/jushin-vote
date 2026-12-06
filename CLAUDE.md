@@ -54,7 +54,7 @@ src/      Vue 3 の画面。パスで切り替え（ルーターなし）：/vot
 
 **入り口の Worker（`worker/index.ts`）**：`/ws` と `/api/*` だけを処理する（`wrangler.jsonc` の `run_worker_first`）。それ以外は静的ファイルで、`not_found_handling: "single-page-application"` により `index.html` が返り、`src/App.vue` がパスで画面を選ぶ。screen／admin と `/api/stages` は `?key=` を `ADMIN_KEY` と比べる。
 
-**画面側の共通部品（`src/lib/`）**：`connection.ts` は再接続（0.5→1→2→4→5秒、±30％）、30秒ごとの ping、`visibilitychange`／`online` での即時再接続。`voteMachine.ts` は投票の状態（送信中→受付確認で投票済み、2秒で再送、ラウンドが変わったら破棄）を純粋関数で持つ。`serverClock.ts` はサーバー時刻とのずれを補正してカウントダウンする。
+**画面側の共通部品（`src/lib/`）**：`connection.ts` は再接続（0.5→1→2→4→5秒、±30％）、30秒ごとの ping、画面復帰・回線復帰での確認（3秒以上隠れていたらつなぎ直し、それ以外は3秒待ちの ping）。最初の `state` が届くまでは「つながった」としない。単体テストは偽の WebSocket で `tests/unit/connection.test.ts`。`voteMachine.ts` は投票の状態（送信中→受付確認で投票済み、2秒で再送、ラウンドが変わったら破棄）を純粋関数で持つ。`serverClock.ts` はサーバー時刻とのずれを補正してカウントダウンする。
 
 ## 守ること
 

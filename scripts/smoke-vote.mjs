@@ -1,5 +1,5 @@
 // /vote の通し確認。スマホ2台（A・B）をヘッドレス Chromium で開き、司会操作は drive.mjs で送る。
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright-core";
 
@@ -8,6 +8,11 @@ const OUT = process.env.SHOTS ?? "media/shots"; // media/ は git に入らな�
 const DRIVE = new URL("./drive.mjs", import.meta.url).pathname;
 const CWD = new URL("..", import.meta.url).pathname;
 const exe = process.env.CHROME_PATH ?? `${process.env.HOME}/.cache/ms-playwright/chromium-1254/chrome-linux64/chrome`;
+
+// 答え合わせの文字は stages.json から取る（本番の答えに差し替えても確認が通るように）。
+// この確認では場面1・1本目の結果と答えを見る。答えの中身は出力しない
+const stages = JSON.parse(readFileSync(new URL("../stages.json", import.meta.url), "utf8")).stages;
+const ANSWER = stages.find((s) => s.no === 1).attempts[0].answer;
 
 mkdirSync(OUT, { recursive: true });
 const drive = (...args) => execFileSync("node", [DRIVE, BASE, ...args], { cwd: CWD, encoding: "utf8" }).trim();
@@ -95,12 +100,12 @@ await shot(A, "09-result-A");
 await shot(B, "09-result-B");
 const ta = await text(A);
 check("result に会場の結果と自分の正誤", ta.includes("あなた"), ta.replace(/\n/g, " / "));
-check("result では答えの文字を出さない", !ta.includes("（仮）"));
+check("result では答えの文字を出さない", !ta.includes(ANSWER));
 
 drive("next"); // reveal
 await A.waitForSelector("text=舞台の答え合わせ");
 await shot(A, "10-reveal");
-check("reveal で答えの文字を出す", (await text(A)).includes("（仮）"));
+check("reveal で答えの文字を出す", (await text(A)).includes(ANSWER));
 
 drive("jump", JSON.stringify({ stageNo: 7, attemptNo: 1 }));
 await A.waitForSelector("text=動画のあとに投票します", { timeout: 6000 });

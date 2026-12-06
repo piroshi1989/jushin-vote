@@ -75,7 +75,8 @@ export class Room extends DurableObject<Env> {
     if (role === "vote" && device) tags.push(`d:${device}`);
     this.ctx.acceptWebSocket(server, tags);
 
-    if (this.ctx.getWebSockets().length > MAX_CONNECTIONS) {
+    // 上限は観客の接続だけで数える。司会の画面（screen・admin）は満員でも必ず入れる
+    if (role === "vote" && this.ctx.getWebSockets("vote").length > MAX_CONNECTIONS) {
       this.send(server, { t: "full" });
       server.close(1013, "full");
       return new Response(null, { status: 101, webSocket: client });
