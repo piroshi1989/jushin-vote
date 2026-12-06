@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// /screen と /admin は段階4・5で作る。それまでの仮の画面
+// /admin は段階5で作る。それまでの仮の画面
 </script>
 
 <template>
