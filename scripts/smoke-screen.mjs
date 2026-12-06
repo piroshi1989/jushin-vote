@@ -160,7 +160,8 @@ try {
   await page.waitForFunction(() => document.querySelector(".tug-anomaly").style.width === "75%", null, { timeout: 3000 });
   await page.waitForTimeout(800);
   check("バーが票に合わせて動く", (await text()).includes("75%"));
-  check("投票人数", (await page.locator(".votes").innerText()).includes("8"));
+  // 途中経過を出す投票中（電光掲示板）は、場面名と投票人数を出さない
+  check("投票中は場面名と投票人数を出さない", (await page.locator(".board .votes, .board .sign").count()) === 0);
   await shot("09-voting");
 
   const oVote = await osc();
