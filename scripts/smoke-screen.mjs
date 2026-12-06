@@ -211,10 +211,11 @@ try {
   check("票数不足からの再投票でも最終フレームを残す", (await videoState()).src);
   await page.waitForSelector(".countdown", { timeout: 5000 });
   await shot("14-insufficient");
+  // 数字は輪の中の span にあり :text-is は内側の要素に当たるので、textContent で待つ
   // 残り5秒からの刻み：残り6秒で数え始め、残り2秒になるまでに 5・4・3 の3回（2 が鳴った直後なら4回）
-  await page.waitForSelector(".countdown:text-is('6')", { timeout: 16000 });
+  await page.waitForFunction((n) => document.querySelector(".countdown")?.textContent?.trim() === n, "6", { timeout: 16000 });
   const oTick = await osc();
-  await page.waitForSelector(".countdown:text-is('2')", { timeout: 6000 });
+  await page.waitForFunction((n) => document.querySelector(".countdown")?.textContent?.trim() === n, "2", { timeout: 6000 });
   await page.waitForTimeout(100);
   const ticks = (await osc()) - oTick;
   check("残り5秒から1秒ごとに刻む", ticks >= 3 && ticks <= 4, `${ticks}回`);
