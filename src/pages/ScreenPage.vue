@@ -31,6 +31,8 @@ import {
 } from "../lib/screenLogic";
 import { registerOfflineCache } from "../lib/offline";
 import { secondsLeft, useServerClock } from "../lib/serverClock";
+import { installAudioUnlock, playCues, playVideoSample, setSoundMuted, setSoundVolume, unlockAudio } from "../lib/sound";
+import { type CueMemo, cuesForView, tickForRemaining } from "../lib/soundCues";
 import { useWakeLock } from "../lib/wakeLock";
 
 // ---------- 鍵と設定 ----------
@@ -232,7 +234,7 @@ function backToOnline() {
 
 // ---------- キーボード操作（8章） ----------
 
-/** M キーで効果音を消す（効果音は段階6） */
+/** M キーで効果音を消す（17章） */
 const muted = ref(false);
 /** 押したキーの確認表示 */
 const keyFlash = ref<{ text: string; ok: boolean } | null>(null);
@@ -329,6 +331,8 @@ const fileCheck = computed(() => (cfg.value ? checkFiles(cfg.value, new Set(file
 const folderInput = ref<HTMLInputElement | null>(null);
 
 function pickFolder() {
+  // 最初の操作で音の準備をする（ブラウザは操作前の音を止めるため。17章）
+  unlockAudio();
   folderInput.value?.click();
 }
 
@@ -532,6 +536,61 @@ const statusText = computed(() => {
   if (status.value === "reconnecting") return "再接続中…";
   return "接続中…";
 });
+
+// ---------- 効果音（17章） ----------
+// どれを鳴らすかは soundCues.ts、音の合成は sound.ts。ここは状態の変化を渡すだけ
+
+const soundOpts = () => ({ enabled: cfg.value?.sound.enabled ?? false, muted: muted.value });
+let cueMemo: CueMemo | null = null;
+
+watch(
+  () => [view.value?.roundId, view.value?.phase, view.value?.outcome?.kind, manual.value !== null] as const,
+  () => {
+    const v = view.value;
+    if (!v) return;
+    const r = cuesForView(cueMemo, v, manual.value ? "manual" : "server", soundOpts());
+    cueMemo = r.memo;
+    playCues(r.cues);
+  },
+);
+watch(remaining, (sec) => {
+  const v = view.value;
+  if (!v) return;
+  const r = tickForRemaining(cueMemo, v, sec, soundOpts());
+  cueMemo = r.memo;
+  if (r.play) playCues(["tick"]);
+});
+watch(muted, (m) => setSoundMuted(m));
+watch(cfg, (c) => c && setSoundVolume(c.sound.volume), { immediate: true });
+let removeAudioUnlock: (() => void) | null = null;
+onMounted(() => (removeAudioUnlock = installAudioUnlock()));
+onBeforeUnmount(() => removeAudioUnlock?.());
+
+/** 音テスト中（動画の冒頭を鳴らしている間） */
+const soundTesting = ref(false);
+let stopSample: (() => void) | null = null;
+onBeforeUnmount(() => stopSample?.());
+
+/** ロビーの「音テスト」：効果音1つと、選んだ動画の冒頭3秒を鳴らす（会場のスピーカーで音量の釣り合いを見る） */
+function soundTest() {
+  unlockAudio();
+  const opts = soundOpts();
+  if (!opts.enabled) flash("効果音はオフです（stages.json）", false);
+  else if (opts.muted) flash("消音中です（M で戻す）", false);
+  else playCues(["correct"]);
+  // 最初にそろっている動画（stages.json の順）
+  const name = cfg.value?.stages.flatMap((s) => s.attempts.map((a) => a.file)).find((f) => files.value.has(f));
+  const file = name ? files.value.get(name) : undefined;
+  if (!file || soundTesting.value) return;
+  soundTesting.value = true;
+  // 効果音のあとに動画の音を続ける
+  setTimeout(() => {
+    stopSample = playVideoSample(file, 3, () => {
+      soundTesting.value = false;
+      stopSample = null;
+    });
+  }, 900);
+}
 </script>
 
 <template>
@@ -684,6 +743,16 @@ const statusText = computed(() => {
         <template v-if="phase === 'lobby' || !view || files.size === 0">
           <button type="button" class="pick small" @click="pickFolder">
             {{ files.size === 0 ? "動画フォルダを選ぶ" : "選び直す" }}
+          </button>
+          <button
+            v-if="phase === 'lobby' || !view"
+            type="button"
+            class="pick small"
+            :disabled="soundTesting"
+            :title="files.size === 0 ? 'フォルダを選ぶと動画の音も鳴らします' : undefined"
+            @click="soundTest"
+          >
+            {{ soundTesting ? "音テスト中…" : files.size === 0 ? "音テスト（効果音のみ）" : "音テスト" }}
           </button>
           <span v-if="fileCheck && files.size > 0" class="files" :class="{ ok: fileCheck.ok }">
             <template v-if="fileCheck.ok">動画 {{ fileCheck.found }}/{{ fileCheck.total }} ✓</template>

@@ -19,7 +19,17 @@ const check = (name, ok, detail = "") => results.push(`${ok ? "OK  " : "FAIL"} $
 
 const browser = await chromium.launch({ executablePath: exe, args: ["--autoplay-policy=no-user-gesture-required"] });
 const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, locale: "ja-JP" });
+// 効果音（17章）が鳴ったかを数える。Web Audio のオシレーターを作った数
+await ctx.addInitScript(() => {
+  window.__osc = 0;
+  const orig = AudioContext.prototype.createOscillator;
+  AudioContext.prototype.createOscillator = function () {
+    window.__osc += 1;
+    return orig.call(this);
+  };
+});
 const page = await ctx.newPage();
+const osc = () => page.evaluate(() => window.__osc);
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => m.type() === "error" && !/ERR_INTERNET_DISCONNECTED|WebSocket/.test(m.text()) && errors.push(`console: ${m.text()}`));
@@ -100,12 +110,18 @@ try {
   await key("Space"); // 手動で2番へ
   await page.waitForSelector("text=2番", { timeout: 3000 });
   check("手動の操作はサーバーに送らない", drive("state").rev === before.rev);
+  const oManual = await osc();
   await page.waitForSelector("text=挙手してください", { timeout: 20000 }); // 動画の終わり→prompt→voting を手元で進める
   check("手動の voting は挙手の案内", true);
+  await page.waitForTimeout(300);
+  check("手動でも投票開始の音", (await osc()) > oManual, `osc ${oManual}→${await osc()}`);
+  const oJudge = await osc();
   await shot("02-manual-voting");
   await key("ArrowRight"); // 2番の1本目は異変なし
   await page.waitForSelector(".result .head");
   check("→ で手動判定（異変なし）", (await text()).includes("正解！"));
+  await page.waitForTimeout(300);
+  check("手動でも締め切り・正解の音", (await osc()) > oJudge, `osc ${oJudge}→${await osc()}`);
 
   // 再読み込みしても手動のまま続く
   await page.reload();

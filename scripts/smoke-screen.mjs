@@ -30,6 +30,15 @@ for (const f of readdirSync(VIDEOS)) if (f !== FILES[0]) cpSync(join(VIDEOS, f),
 
 const browser = await chromium.launch({ executablePath: exe, args: ["--autoplay-policy=no-user-gesture-required"] });
 const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, locale: "ja-JP" });
+// 効果音（17章）が鳴ったかを数える。Web Audio のオシレーターを作った数（1音＝1〜2個）
+await ctx.addInitScript(() => {
+  window.__osc = 0;
+  const orig = AudioContext.prototype.createOscillator;
+  AudioContext.prototype.createOscillator = function () {
+    window.__osc += 1;
+    return orig.call(this);
+  };
+});
 const page = await ctx.newPage();
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
@@ -46,6 +55,7 @@ const leaksFileName = async () => {
   });
   return FILES.some((f) => t.includes(f));
 };
+const osc = () => page.evaluate(() => window.__osc);
 const videoState = () =>
   page.evaluate(() => {
     const v = document.querySelector("video");
@@ -71,6 +81,7 @@ try {
   check("ロビーにQR", (await page.locator(".lobby-qr svg path").count()) === 1);
   check("ロビーに /vote のURL", (await text()).includes("/vote"));
   await shot("01-lobby");
+  check("ロビーに音テスト（フォルダ未選択は効果音のみ）", (await page.locator("button", { hasText: "音テスト（効果音のみ）" }).count()) === 1);
 
   // 欠けたフォルダ → 一覧に✗、詳細にだけファイル名
   await page.locator("input[type=file]").setInputFiles(partial);
@@ -78,6 +89,15 @@ try {
   check("欠けた動画を ✗ で示す", (await page.locator(".file-stage:not(.ok)").count()) === 1);
   check("一覧にファイル名を出さない", !(await leaksFileName()));
   await shot("02-files-partial");
+
+  // 音テスト：効果音1つと動画の冒頭3秒（画面には出さない）
+  const o0 = await osc();
+  await page.click("button:has-text('音テスト')");
+  await page.waitForSelector("text=音テスト中…", { timeout: 3000 });
+  check("音テストで効果音が鳴る", (await osc()) > o0, `osc ${o0}→${await osc()}`);
+  check("音テスト中に動画を画面に出さない", !(await page.locator("video").isVisible()) && !(await leaksFileName()));
+  await page.waitForSelector("button:text-is('音テスト')", { timeout: 6000 });
+  check("音テストは3秒ほどで終わる", true);
 
   // 1本目が欠けたまま再生 → 「1番の1本目が再生できません」
   drive("next"); // rules
@@ -111,21 +131,28 @@ try {
   await page.reload();
   await page.waitForSelector("text=動画フォルダを選んでください");
   check("再読み込み後は鍵なしでも開ける（sessionStorage）", true);
-  await page.locator("input[type=file]").setInputFiles(VIDEOS);
+  // ボタンから選ぶ（このクリックで音の準備をする。17章）
+  const [chooser2] = await Promise.all([page.waitForEvent("filechooser"), page.click(".notice button:has-text('フォルダを選ぶ')")]);
+  await chooser2.setFiles(VIDEOS);
   await page.waitForFunction(() => document.querySelector("video").currentTime > 0.2, null, { timeout: 5000 });
   const t0 = (await videoState()).t;
   check("再読み込みからの復帰は頭から再生", t0 < 2, `t=${t0.toFixed(2)}`);
+  const oPlay = await osc();
 
   // 最後まで再生 → videoEnded → prompt（最終フレームのまま暗転）
   await page.waitForSelector("text=異変あり？", { timeout: 15000 });
   const vs = await videoState();
   check("動画の終わりで prompt に進む", vs.ended && vs.src, JSON.stringify(vs));
   check("prompt で暗転して問いかけ", (await page.locator(".dim").count()) === 1);
+  check("再生中は効果音を鳴らさない", (await osc()) === oPlay, `osc ${oPlay}→${await osc()}`);
   await shot("08-prompt");
 
   // voting：カウントダウン、バー、人数
+  const oPrompt = await osc();
   await page.waitForSelector(".countdown", { timeout: 5000 });
   check("voting で最終フレームを残す", (await videoState()).src);
+  await page.waitForTimeout(300);
+  check("投票開始の音", (await osc()) > oPrompt, `osc ${oPrompt}→${await osc()}`);
   const empty = await page.locator(".tug-anomaly").evaluate((e) => e.style.width);
   check("0票なら境目は中央", empty === "50%", empty);
   const votes = drive("votes", "8", "0.75");
@@ -136,8 +163,11 @@ try {
   check("投票人数", (await page.locator(".votes").innerText()).includes("8"));
   await shot("09-voting");
 
+  const oVote = await osc();
   drive("close");
   await page.waitForSelector(".result .head");
+  await page.waitForTimeout(300);
+  check("締め切り・正解の音", (await osc()) > oVote, `osc ${oVote}→${await osc()}`);
   const r = await text();
   check("result：正解の見出し", r.includes("正解！") && r.includes("2番へ"), r.replace(/\n/g, " / "));
   check("result では答えの文字を出さない", !r.includes(ANSWER));
@@ -181,11 +211,21 @@ try {
   check("票数不足からの再投票でも最終フレームを残す", (await videoState()).src);
   await page.waitForSelector(".countdown", { timeout: 5000 });
   await shot("14-insufficient");
+  // 残り5秒からの刻み：残り6秒で数え始め、残り2秒になるまでに 5・4・3 の3回（2 が鳴った直後なら4回）
+  await page.waitForSelector(".countdown:text-is('6')", { timeout: 16000 });
+  const oTick = await osc();
+  await page.waitForSelector(".countdown:text-is('2')", { timeout: 6000 });
+  await page.waitForTimeout(100);
+  const ticks = (await osc()) - oTick;
+  check("残り5秒から1秒ごとに刻む", ticks >= 3 && ticks <= 4, `${ticks}回`);
 
   drive("jump", JSON.stringify({ stageNo: 7, attemptNo: 1 }));
   await page.waitForTimeout(2500);
+  const oEnd = await osc();
   drive("skip");
   await page.waitForSelector("text=全ステージクリア");
+  await page.waitForTimeout(300);
+  check("全ステージクリアの音", (await osc()) > oEnd, `osc ${oEnd}→${await osc()}`);
   await shot("15-ending");
   check("ending", true);
 } catch (e) {
