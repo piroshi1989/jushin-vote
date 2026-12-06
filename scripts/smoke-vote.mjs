@@ -111,7 +111,10 @@ check("reveal で答えの文字を出す", (await text(A)).includes(ANSWER));
 drive("jump", JSON.stringify({ stageNo: 7, attemptNo: 1 }));
 await A.waitForSelector("text=動画のあとに投票します", { timeout: 6000 });
 drive("skip");
-await A.waitForSelector("text=全ステージクリア");
+await A.waitForSelector("text=受診完了！");
+await A.waitForFunction(() => document.querySelector(".ending-picture img")?.naturalWidth > 0);
+check("スマホの終了画面に背景画像", true);
+check("終了画面に「お大事に。」と参加のお礼", (await text(A)).includes("お大事に。") && (await text(A)).includes("ご参加ありがとうございました"));
 await shot(A, "11-ending");
 check("ending", true);
 

@@ -261,6 +261,8 @@ try {
   const oEnd = await osc();
   drive("skip");
   await page.waitForSelector("text=受診完了！");
+  await page.waitForFunction(() => document.querySelector(".is-ending > .bg")?.naturalWidth > 0);
+  check("終了画面に生成した背景画像", true);
   await page.waitForTimeout(300);
   check("全ステージクリアの音", (await osc()) > oEnd, `osc ${oEnd}→${await osc()}`);
   await shot("15-ending");

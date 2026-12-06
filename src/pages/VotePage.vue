@@ -5,6 +5,7 @@ import type { ServerMessage } from "../../shared/protocol";
 import type { Choice, RoomView } from "../../shared/types";
 import { type ConnStatus, RoomConnection, wsUrl } from "../lib/connection";
 import { getDeviceId } from "../lib/deviceId";
+import { endingMobileImageUrl } from "../lib/endingImage";
 import { secondsLeft, useServerClock } from "../lib/serverClock";
 import { canVote, choose, initialVoteState, onReply, onView, resendIfDue, type VoteState } from "../lib/voteMachine";
 import { useWakeLock } from "../lib/wakeLock";
@@ -210,10 +211,18 @@ const resultLines = computed(() => {
         <p v-if="resultLines.mine" class="mine">{{ resultLines.mine }}</p>
       </div>
 
-      <div v-else-if="phase === 'ending'" class="center">
-        <p class="big">全ステージクリア</p>
-        <p class="rule">ありがとうございました</p>
-      </div>
+      <section v-else-if="phase === 'ending'" class="center phone-ending" aria-labelledby="ending-title">
+        <div class="ending-card" :class="{ 'has-image': endingMobileImageUrl }">
+          <div v-if="endingMobileImageUrl" class="ending-picture">
+            <img :src="endingMobileImageUrl" alt="" width="720" height="405" />
+          </div>
+          <div class="ending-copy">
+            <h1 id="ending-title">受診完了！</h1>
+            <p class="ending-wish">お大事に。</p>
+            <p class="ending-thanks">ご参加ありがとうございました</p>
+          </div>
+        </div>
+      </section>
     </div>
   </main>
 </template>
@@ -287,6 +296,85 @@ const resultLines = computed(() => {
   font-size: 1.05rem;
   font-weight: 700;
   min-height: 1.5em;
+}
+
+/* 終了：黄色・写真の切り抜き・黒と白の札をスクリーンとそろえる。 */
+.phone-ending {
+  padding: 18px 0 24px;
+}
+.ending-card {
+  width: min(100%, 28rem);
+  overflow: hidden;
+}
+.ending-picture {
+  position: relative;
+  aspect-ratio: 16 / 5;
+  align-self: center;
+  border: 4px solid var(--black);
+  border-radius: 18px;
+  overflow: hidden;
+}
+.ending-picture img {
+  position: absolute;
+  width: 200%;
+  max-width: none;
+  height: auto;
+  left: -50%;
+  top: 50%;
+  transform: translateY(-44.5%);
+}
+.ending-copy {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 18px 28px;
+}
+.ending-copy h1 {
+  margin: 0;
+  padding: 10px 18px;
+  border-radius: 14px;
+  background: var(--black);
+  color: var(--yellow);
+  font-size: clamp(2rem, 10vw, 2.9rem);
+  font-weight: 900;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.ending-wish {
+  margin: 0;
+  padding: 6px 14px 6px 20px;
+  border-radius: 12px;
+  background: var(--white);
+  box-shadow: 0 5px 0 var(--black);
+  font-size: clamp(1.4rem, 6vw, 1.7rem);
+  font-weight: 900;
+}
+.ending-thanks {
+  margin: 2px 0 0;
+  font-size: 0.95rem;
+  line-height: 1.6;
+  text-wrap: balance;
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .phone-ending {
+    padding: 8px 0 16px;
+  }
+  .ending-card.has-image {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: min(100%, 52rem);
+  }
+  .ending-copy {
+    justify-content: center;
+    gap: 10px;
+    padding: 18px 12px;
+  }
+  .ending-copy h1 {
+    font-size: clamp(1.6rem, 4.8vw, 2.5rem);
+  }
 }
 
 /* 案内板 */

@@ -9,3 +9,12 @@ const found = import.meta.glob<string>("../assets/ending.{png,jpg,webp}", {
 });
 
 export const endingImageUrl: string | null = Object.values(found)[0] ?? null;
+
+// 観客100台が終了時に大きな画像を取りに行かないよう、スマホでは720px幅の軽量版を使う。
+const mobile = import.meta.glob<string>("../assets/ending-mobile.png", {
+  eager: true,
+  query: "?url",
+  import: "default",
+});
+
+export const endingMobileImageUrl: string | null = Object.values(mobile)[0] ?? endingImageUrl;
