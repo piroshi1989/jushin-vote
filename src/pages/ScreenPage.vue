@@ -32,6 +32,7 @@ import {
   resultHeadline,
   roundedPercents,
 } from "../lib/screenLogic";
+import { endingImageUrl } from "../lib/endingImage";
 import { registerOfflineCache } from "../lib/offline";
 import { secondsLeft, useServerClock } from "../lib/serverClock";
 import { fetchStages, InvalidAdminKeyError } from "../lib/stagesClient";
@@ -817,11 +818,16 @@ function soundTest() {
         <p v-if="headline" class="next">{{ headline.sub }}</p>
       </div>
 
-      <div v-else-if="phase === 'ending'" class="center ending">
-        <StageTrack :total="view.totalStages" :current="view.totalStages" all-done />
-        <img class="ending-title" src="/title.png" alt="" />
-        <p class="head">全ステージクリア</p>
-      </div>
+      <template v-else-if="phase === 'ending'">
+        <!-- 背景画像（src/assets/ending.png）があれば全面に敷き、なければタイトル画像を出す -->
+        <img v-if="endingImageUrl" class="bg" :src="endingImageUrl" alt="" />
+        <div class="center ending" :class="{ 'on-image': endingImageUrl }">
+          <StageTrack :total="view.totalStages" :current="view.totalStages" all-done />
+          <img v-if="!endingImageUrl" class="ending-title" src="/title.png" alt="" />
+          <p class="head">受診完了！</p>
+          <p class="sub">お大事に。</p>
+        </div>
+      </template>
 
       <!-- 進行中も隅にQRを出し続ける -->
       <div
@@ -1691,7 +1697,7 @@ p {
   gap: 1.6cqw;
 }
 .ending-title {
-  width: 50cqw;
+  width: 42cqw;
   animation: pop 0.6s 0.2s ease-out both;
 }
 .ending .head {
@@ -1701,6 +1707,25 @@ p {
   padding: 0.4cqw 4cqw 0.7cqw;
   font-size: 7cqw;
   animation: pop 0.5s 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+}
+.ending .sub {
+  background: var(--white);
+  color: var(--black);
+  border-radius: 1.4cqw;
+  /* 「。」の右の空きぶん、右の余白を詰めて中央に見せる */
+  padding: 0.2cqw 1.6cqw 0.4cqw 3cqw;
+  font-size: 4.4cqw;
+  font-weight: 900;
+  box-shadow: 0 0.5cqw 0 rgba(0, 0, 0, 0.85);
+  animation: pop 0.5s 1.3s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+}
+/* 背景画像の上では、表示板を上に、文字を画面の下寄りに置いて、画像の中央を隠しすぎない */
+.ending.on-image {
+  justify-content: space-between;
+  padding: 4.5cqw 6cqw 5cqw;
+}
+.ending.on-image .head {
+  margin-top: auto;
 }
 
 /* ---- 入りの動き（短く。2秒の intro・prompt の中で終わる長さ） ---- */

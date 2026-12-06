@@ -260,7 +260,7 @@ try {
   await page.waitForTimeout(2500);
   const oEnd = await osc();
   drive("skip");
-  await page.waitForSelector("text=全ステージクリア");
+  await page.waitForSelector("text=受診完了！");
   await page.waitForTimeout(300);
   check("全ステージクリアの音", (await osc()) > oEnd, `osc ${oEnd}→${await osc()}`);
   await shot("15-ending");
