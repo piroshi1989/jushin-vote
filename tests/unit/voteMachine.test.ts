@@ -27,10 +27,10 @@ function view(over: Partial<RoomView> = {}): RoomView {
 describe("投票の状態", () => {
   it("prompt ではまだ押せず、voting で押せる", () => {
     const s = onView(initialVoteState, view({ phase: "prompt" }));
-    expect(canVote(s, view({ phase: "prompt" }))).toBe(false);
+    expect(canVote(s, view({ phase: "prompt" }), 0)).toBe(false);
     expect(choose(s, view({ phase: "prompt" }), "anomaly", 0)).toBeNull();
     const v = view();
-    expect(canVote(onView(s, v), v)).toBe(true);
+    expect(canVote(onView(s, v), v, 6_000)).toBe(true);
   });
 
   it("押したら送信中、受付確認で投票済み。押し直しはできない", () => {
@@ -75,7 +75,7 @@ describe("投票の状態", () => {
   it("再接続・再読み込みで届いた自分の票（myVote）を投票済みとして戻す", () => {
     const s = onView(initialVoteState, view({ myVote: "normal" }));
     expect(s.confirmed).toBe("normal");
-    expect(canVote(s, view({ myVote: "normal" }))).toBe(false);
+    expect(canVote(s, view({ myVote: "normal" }), 6_000)).toBe(false);
   });
 
   it("送信中のまま投票時間が終わり、記録もなければ「間に合わなかった」", () => {
@@ -101,6 +101,33 @@ describe("投票の状態", () => {
     s = onReply(s, { t: "voteRejected", roundId: "r1", reason: "closed" });
     expect(s.pending).toBeNull();
     expect(s.missed).toBe(true);
+    // 間に合わなかったあとは押せない
+    expect(canVote(s, view(), 6_000)).toBe(false);
+  });
+
+  it("締め切りを過ぎたら、画面が voting のまま（回線が切れた）でも押せない", () => {
+    const v = view({ deadline: 20_000 });
+    const s = onView(initialVoteState, v);
+    expect(canVote(s, v, 20_000)).toBe(true);
+    expect(canVote(s, v, 20_001)).toBe(false);
+    expect(choose(s, v, "anomaly", 20_001)).toBeNull();
+  });
+
+  it("締め切りの判定はサーバー時刻、送った時刻は端末の時刻で持つ", () => {
+    const v = view();
+    const r = choose(onView(initialVoteState, v), v, "normal", 19_000, 500)!;
+    expect(r.state.pending?.sentAt).toBe(500);
+    expect(resendIfDue(r.state, 2_499)).toBeNull();
+    expect(resendIfDue(r.state, 2_500)).not.toBeNull();
+  });
+
+  it("再接続直後は待たずに送り直す（force）", () => {
+    const v = view();
+    const s = choose(onView(initialVoteState, v), v, "anomaly", 6_000, 1_000)!.state;
+    expect(resendIfDue(s, 1_001)).toBeNull();
+    const r = resendIfDue(s, 1_001, true)!;
+    expect(r.send).toEqual({ t: "vote", roundId: "r1", choice: "anomaly" });
+    expect(r.state.pending?.sentAt).toBe(1_001);
   });
 });
 

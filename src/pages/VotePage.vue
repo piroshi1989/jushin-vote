@@ -16,42 +16,56 @@ const clock = useServerClock();
 
 const conn = new RoomConnection({
   url: () => wsUrl({ role: "vote", device: deviceId }),
-  onStatus: (s) => (status.value = s),
+  onStatus: (s) => {
+    // つなぎ直すときは時計のずれも測り直す
+    if (s !== "open") clock.resetSamples();
+    status.value = s;
+  },
   onMessage: (msg: ServerMessage) => {
     if (msg.t === "state") {
       clock.sync(msg.view.serverNow);
       view.value = msg.view;
       vote.value = onView(vote.value, msg.view);
+      // 再接続のあとなど、まだ確認の来ていない票があれば待たずに送り直す
+      sendResend(true);
     } else if (msg.t === "voteAck" || msg.t === "voteRejected") {
       vote.value = onReply(vote.value, msg);
     }
   },
 });
 
-// 受付確認が来なければ送り直す
-const resendTimer = setInterval(() => {
-  const r = resendIfDue(vote.value, Date.now());
+function sendResend(force: boolean) {
+  const r = resendIfDue(vote.value, Date.now(), force);
   if (!r) return;
   vote.value = r.state;
   conn.send(r.send);
-}, 500);
+  // 受付確認が来ないのは、接続が死んでいるからかもしれない。短い待ち時間で確かめる
+  if (!force) conn.probe();
+}
+
+// 受付確認が来なければ2秒ごとに送り直す
+const resendTimer = setInterval(() => sendResend(false), 500);
 
 function press(choice: Choice) {
-  const r = choose(vote.value, view.value, choice, Date.now());
+  const r = choose(vote.value, view.value, choice, clock.serverNow(), Date.now());
   if (!r) return;
   vote.value = r.state;
   conn.send(r.send); // 送れなくても pending のまま残り、再接続後に送り直す
   navigator.vibrate?.(20);
+  void keepAwake();
 }
 
 // 画面の消灯を止める（対応していない端末では何もしない）
 let wakeLock: WakeLockSentinel | null = null;
 async function keepAwake() {
   if (document.visibilityState !== "visible" || !("wakeLock" in navigator)) return;
+  if (wakeLock && !wakeLock.released) return;
   try {
     wakeLock = await navigator.wakeLock.request("screen");
+    // 省電力などで解除されたら、次に画面が前面に来たとき・ボタンを押したときに取り直す
+    wakeLock.addEventListener("release", () => (wakeLock = null));
   } catch {
-    // 省電力モードなどで拒否されることがある
+    // 省電力モードや、ユーザー操作の前などで拒否されることがある
   }
 }
 
@@ -70,7 +84,7 @@ onBeforeUnmount(() => {
 // ---------- 表示 ----------
 
 const phase = computed(() => view.value?.phase ?? null);
-const enabled = computed(() => canVote(vote.value, view.value));
+const enabled = computed(() => canVote(vote.value, view.value, clock.now.value));
 const showButtons = computed(() => phase.value === "prompt" || phase.value === "voting");
 const remaining = computed(() => secondsLeft(view.value?.deadline ?? null, clock.now.value));
 const myChoice = computed<Choice | null>(() => vote.value.confirmed ?? vote.value.pending?.choice ?? null);
@@ -93,7 +107,7 @@ const resultLines = computed(() => {
       head: "投票が足りません",
       sub: `（${o.anomaly + o.normal}票）司会の指示を待ってください`,
       truth: "",
-      mine: "",
+      mine: vote.value.confirmed ? `あなたの票（${LABEL[vote.value.confirmed]}）は届いています` : "",
       tone: "neutral",
     };
   }
@@ -124,22 +138,23 @@ const resultLines = computed(() => {
   <main class="vote" :class="phase ? `is-${phase}` : 'is-loading'">
     <header class="bar">
       <span class="logo">1484受診</span>
-      <span v-if="status === 'reconnecting'" class="conn">再接続中…</span>
-      <span v-else-if="status === 'connecting'" class="conn">接続中…</span>
+      <!-- 最初の接続中は本文に出すので、ヘッダーには出さない -->
+      <span v-if="view && status === 'reconnecting'" class="conn" role="status">再接続中…</span>
+      <span v-else-if="view && status === 'connecting'" class="conn" role="status">接続中…</span>
     </header>
 
-    <div v-if="status === 'full'" class="center">
+    <div v-if="status === 'full'" class="center" role="status">
       <p class="big">満員です</p>
       <p class="note">しばらくすると自動で入れます。スクリーンを見ながら挙手で参加してください</p>
     </div>
 
-    <div v-else-if="!view" class="center">
+    <div v-else-if="!view" class="center" role="status">
       <p class="big">接続中…</p>
     </div>
 
-    <template v-else>
+    <div v-else class="content" role="status" aria-live="polite">
       <!-- 案内板：いまの場面 -->
-      <section v-if="phase !== 'lobby' && phase !== 'rules' && phase !== 'ending'" class="sign" aria-live="polite">
+      <section v-if="phase !== 'lobby' && phase !== 'rules' && phase !== 'ending'" class="sign">
         <span class="sign-no">{{ view.stageNo }}<small>番</small></span>
         <span class="sign-title">{{ view.stageTitle }}</span>
         <span v-if="view.isRetry" class="sign-retry">{{ view.attemptNo }}本目</span>
@@ -168,6 +183,7 @@ const resultLines = computed(() => {
       </div>
 
       <section v-else-if="showButtons" class="voting">
+        <p v-if="view.revote > 0 && !vote.confirmed" class="revote">再投票です。もう一度投票してください</p>
         <p class="countdown" :class="{ hurry: phase === 'voting' && remaining <= 5 }">
           <template v-if="phase === 'prompt'">まもなく投票開始</template>
           <template v-else-if="vote.confirmed">投票済み</template>
@@ -208,7 +224,7 @@ const resultLines = computed(() => {
         <p class="big">全ステージクリア</p>
         <p class="rule">ありがとうございました</p>
       </div>
-    </template>
+    </div>
   </main>
 </template>
 
@@ -241,6 +257,12 @@ const resultLines = computed(() => {
   font-size: 0.9rem;
 }
 
+.content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
 .center {
   flex: 1;
   display: flex;
@@ -376,7 +398,30 @@ const resultLines = computed(() => {
 .choice.dimmed:disabled {
   background: #d9d9d9;
   border-color: #b5b5b5;
-  color: #8a8a8a;
+  color: #555555;
+}
+.revote {
+  margin: 0;
+  text-align: center;
+  background: var(--black);
+  color: var(--yellow);
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 1.1rem;
+}
+
+/* 横持ち：ボタンを左右に並べ、スクロールせずに押せるようにする */
+@media (orientation: landscape) and (max-height: 560px) {
+  .buttons {
+    flex-direction: row;
+  }
+  .choice {
+    min-height: 96px;
+    font-size: clamp(1.8rem, 6vw, 2.6rem);
+  }
+  .sign-no {
+    font-size: 1.8rem;
+  }
 }
 .mark {
   font-size: 1.1rem;

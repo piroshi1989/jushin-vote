@@ -37,20 +37,30 @@ export function onView(s: VoteState, view: RoomView): VoteState {
   return next;
 }
 
-export function canVote(s: VoteState, view: RoomView | null): boolean {
-  return view?.phase === "voting" && view.roundId === s.roundId && !s.confirmed && !s.pending;
+/**
+ * いま押せるか。now はサーバー時刻に補正した時刻。
+ * 締め切りを過ぎた（回線が切れて画面が voting のまま止まっている場合も含む）・時間外で弾かれたあとは押せない。
+ */
+export function canVote(s: VoteState, view: RoomView | null, now: number): boolean {
+  if (view?.phase !== "voting" || view.roundId !== s.roundId) return false;
+  if (s.confirmed || s.pending || s.missed) return false;
+  return view.deadline === null || now <= view.deadline;
 }
 
-/** ボタンを押したとき。送るメッセージと次の状態を返す。押せない状態なら null */
+/**
+ * ボタンを押したとき。送るメッセージと次の状態を返す。押せない状態なら null。
+ * now はサーバー時刻に補正した時刻（締め切りの判定に使う）。sentAt には端末の時刻を入れる
+ */
 export function choose(
   s: VoteState,
   view: RoomView | null,
   choice: Choice,
   now: number,
+  localNow: number = now,
 ): { state: VoteState; send: { t: "vote"; roundId: string; choice: Choice } } | null {
-  if (!view || !canVote(s, view)) return null;
+  if (!view || !canVote(s, view, now)) return null;
   return {
-    state: { ...s, pending: { choice, sentAt: now } },
+    state: { ...s, pending: { choice, sentAt: localNow } },
     send: { t: "vote", roundId: view.roundId, choice },
   };
 }
@@ -68,12 +78,14 @@ export function onReply(s: VoteState, msg: ServerMessage): VoteState {
   return s;
 }
 
-/** 送り直しが必要なら、送るメッセージと次の状態を返す */
+/** 送り直しが必要なら、送るメッセージと次の状態を返す。force は再接続直後など、待たずに送るとき */
 export function resendIfDue(
   s: VoteState,
   now: number,
+  force = false,
 ): { state: VoteState; send: { t: "vote"; roundId: string; choice: Choice } } | null {
-  if (!s.pending || !s.roundId || now - s.pending.sentAt < RESEND_MS) return null;
+  if (!s.pending || !s.roundId) return null;
+  if (!force && now - s.pending.sentAt < RESEND_MS) return null;
   return {
     state: { ...s, pending: { ...s.pending, sentAt: now } },
     send: { t: "vote", roundId: s.roundId, choice: s.pending.choice },
