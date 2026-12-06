@@ -23,6 +23,7 @@ npm run smoke:screen        # dev サーバー起動中に、1920×1080 のヘ�
 npm run smoke:manual        # 同じく /screen のキーボード操作と手動モード（回線を切った状態も含む）
 npm run smoke:admin         # 同じく /admin（スマホの画面幅）
 npm run smoke:offline       # 同じく、回線を切って /screen を再読み込みし、手動モードの続きから開けるか（Service Worker）
+npm run loadtest -- http://localhost:5173 150   # 観客150台を WebSocket でつなぎ、3秒に集中させた投票を2ラウンド（SPEC 11章）。最後にリセットする
 ```
 
 - `scripts/drive.mjs` と `smoke-*.mjs` は `.dev.vars` の `ADMIN_KEY` を読む。鍵の値は表示・出力しない。
