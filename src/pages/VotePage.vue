@@ -7,12 +7,15 @@ import { type ConnStatus, RoomConnection, wsUrl } from "../lib/connection";
 import { getDeviceId } from "../lib/deviceId";
 import { secondsLeft, useServerClock } from "../lib/serverClock";
 import { canVote, choose, initialVoteState, onReply, onView, resendIfDue, type VoteState } from "../lib/voteMachine";
+import { useWakeLock } from "../lib/wakeLock";
 
 const deviceId = getDeviceId();
 const view = shallowRef<RoomView | null>(null);
 const vote = shallowRef<VoteState>(initialVoteState);
 const status = ref<ConnStatus>("connecting");
 const clock = useServerClock();
+// 画面の消灯を止める（対応していない端末では何もしない）
+const keepAwake = useWakeLock();
 
 const conn = new RoomConnection({
   url: () => wsUrl({ role: "vote", device: deviceId }),
@@ -55,30 +58,12 @@ function press(choice: Choice) {
   void keepAwake();
 }
 
-// 画面の消灯を止める（対応していない端末では何もしない）
-let wakeLock: WakeLockSentinel | null = null;
-async function keepAwake() {
-  if (document.visibilityState !== "visible" || !("wakeLock" in navigator)) return;
-  if (wakeLock && !wakeLock.released) return;
-  try {
-    wakeLock = await navigator.wakeLock.request("screen");
-    // 省電力などで解除されたら、次に画面が前面に来たとき・ボタンを押したときに取り直す
-    wakeLock.addEventListener("release", () => (wakeLock = null));
-  } catch {
-    // 省電力モードや、ユーザー操作の前などで拒否されることがある
-  }
-}
-
 onMounted(() => {
   conn.start();
-  void keepAwake();
-  document.addEventListener("visibilitychange", keepAwake);
 });
 onBeforeUnmount(() => {
   conn.stop();
   clearInterval(resendTimer);
-  document.removeEventListener("visibilitychange", keepAwake);
-  void wakeLock?.release();
 });
 
 // ---------- 表示 ----------

@@ -19,9 +19,10 @@ npm run build
 npm run dummy-videos        # stages.json の全動画のダミーを media/videos/ に ffmpeg で作る
 npm run drive -- http://localhost:5173 next           # 司会操作をCLIから送る（next/close/revote/skip/reset/state、jump '{"stageNo":2,"attemptNo":1}'、votes N 比率）
 npm run smoke:vote          # dev サーバー起動中に、ヘッドレス Chromium のスマホ2台で /vote を通しで確認
+npm run smoke:screen        # dev サーバー起動中に、1920×1080 のヘッドレス Chromium で /screen を通しで確認（media/videos のダミー動画が要る）
 ```
 
-- `scripts/drive.mjs` と `smoke-vote.mjs` は `.dev.vars` の `ADMIN_KEY` を読む。鍵の値は表示・出力しない。
+- `scripts/drive.mjs` と `smoke-*.mjs` は `.dev.vars` の `ADMIN_KEY` を読む。鍵の値は表示・出力しない。
 - `smoke-vote.mjs` は Playwright のキャッシュの Chromium（`~/.cache/ms-playwright/chromium-1254/...`）を使う。別の場所なら `CHROME_PATH` で指定。スクリーンショットは `SHOTS`（既定 `media/shots`）。
 - worker テストの鍵は `vitest.config.ts` の `miniflare.bindings` で固定値を入れている。
 - `worker-configuration.d.ts` は `wrangler types` の生成物（git 対象外）。`wrangler.jsonc` を変えたら作り直す。
@@ -54,7 +55,9 @@ src/      Vue 3 の画面。パスで切り替え（ルーターなし）：/vot
 
 **入り口の Worker（`worker/index.ts`）**：`/ws` と `/api/*` だけを処理する（`wrangler.jsonc` の `run_worker_first`）。それ以外は静的ファイルで、`not_found_handling: "single-page-application"` により `index.html` が返り、`src/App.vue` がパスで画面を選ぶ。screen／admin と `/api/stages` は `?key=` を `ADMIN_KEY` と比べる。
 
-**画面側の共通部品（`src/lib/`）**：`connection.ts` は再接続（0.5→1→2→4→5秒、±30％）、30秒ごとの ping、画面復帰・回線復帰での確認（3秒以上隠れていたらつなぎ直し、それ以外は3秒待ちの ping）。最初の `state` が届くまでは「つながった」としない。単体テストは偽の WebSocket で `tests/unit/connection.test.ts`。`voteMachine.ts` は投票の状態（送信中→受付確認で投票済み、2秒で再送、ラウンドが変わったら破棄）を純粋関数で持つ。`serverClock.ts` はサーバー時刻とのずれを補正してカウントダウンする。
+**`/screen`（`src/pages/ScreenPage.vue`）**：16:9 の枠を取り、大きさは枠の幅（`cqw`）で決める。動画は選んだフォルダの File から object URL で再生し、`<video>` は場面が変わっても同じ要素を使って、prompt・voting では最終フレームを暗転して残す。どのラウンドの動画を読み込んだか（`loadedRound`）で、同じ state が届き直しても頭から再生し直さないようにしている。スクリーンに映る文字に動画ファイル名を出さない（欠けた動画のファイル名は折りたたみの「詳細」の中だけ）。キーボード操作と手動モードは段階5。
+
+**画面側の共通部品（`src/lib/`）**：`connection.ts` は再接続（0.5→1→2→4→5秒、±30％）、30秒ごとの ping、画面復帰・回線復帰での確認（3秒以上隠れていたらつなぎ直し、それ以外は3秒待ちの ping）。最初の `state` が届くまでは「つながった」としない。単体テストは偽の WebSocket で `tests/unit/connection.test.ts`。`adminKey.ts` は /screen・/admin の鍵を URL から sessionStorage へ移してアドレスバーから消す。`wakeLock.ts` は画面の消灯止め。`screenLogic.ts` は /screen の表示用の純粋関数（バーの％、動画がそろっているか、結果の見出し、字幕）。`voteMachine.ts` は投票の状態（送信中→受付確認で投票済み、2秒で再送、ラウンドが変わったら破棄）を純粋関数で持つ。`serverClock.ts` はサーバー時刻とのずれを補正してカウントダウンする。
 
 ## 守ること
 
