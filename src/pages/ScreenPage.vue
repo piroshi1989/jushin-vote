@@ -7,6 +7,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vu
 import { allowedOps } from "../../shared/ops";
 import type { ServerMessage } from "../../shared/protocol";
 import type { Command, GameState, RoomView, StagesConfig } from "../../shared/types";
+import SevenSeg from "../components/SevenSeg.vue";
 import CountdownRing from "../components/CountdownRing.vue";
 import QrCode from "../components/QrCode.vue";
 import StageTrack from "../components/StageTrack.vue";
@@ -676,6 +677,55 @@ function soundTest() {
         <p class="prompt-sub">まもなく投票開始</p>
       </div>
 
+      <!-- 途中経過を出す投票中：電光掲示板。左に異変あり、右に異変なしの％を7セグで大きく、画面の中央に輪、下にバー。場面名と投票人数は出さない -->
+      <div v-else-if="phase === 'voting' && !manual && showLiveBar" class="board voting">
+        <div class="board-side side-anomaly">
+          <p class="side-label">{{ CHOICE_LABEL.anomaly }}</p>
+          <p class="side-pct" :aria-label="`${CHOICE_LABEL.anomaly} ${shownAnomaly}%`">
+            <SevenSeg
+              class="side-num"
+              :class="{ three: shownAnomaly >= 100 }"
+              :value="shownAnomaly"
+              :digits="shownAnomaly >= 100 ? 3 : 2"
+            /><span
+              class="side-unit"
+              >%</span
+            >
+          </p>
+        </div>
+        <!-- 輪は中央の列に。左右と同じ高さの見えない見出しを上に置き、数字の高さの真ん中にそろえる -->
+        <div class="board-side board-mid">
+          <p class="side-label" aria-hidden="true">&nbsp;</p>
+          <div class="side-pct mid-box">
+            <CountdownRing class="countdown board-ring" :remaining="remaining" :total="cfg.timings.votingSec" />
+          </div>
+        </div>
+        <div class="board-side side-normal">
+          <p class="side-label">{{ CHOICE_LABEL.normal }}</p>
+          <p class="side-pct" :aria-label="`${CHOICE_LABEL.normal} ${shownNormal}%`">
+            <SevenSeg
+              class="side-num"
+              :class="{ three: shownNormal >= 100 }"
+              :value="shownNormal"
+              :digits="shownNormal >= 100 ? 3 : 2"
+            /><span
+              class="side-unit"
+              >%</span
+            >
+          </p>
+        </div>
+        <div class="board-foot">
+          <div class="tug">
+            <div class="tug-track">
+              <div class="tug-anomaly" :style="{ width: `${barWidth}%` }" />
+              <div class="tug-mid" />
+            </div>
+          </div>
+        </div>
+        <!-- 7セグは SVG なので文字にならない。スモークや読み上げ用に％を文字でも置く（画面には出さない） -->
+        <p class="sr-only">{{ CHOICE_LABEL.anomaly }} {{ shownAnomaly }}% ／ {{ shownNormal }}% {{ CHOICE_LABEL.normal }}</p>
+      </div>
+
       <div v-else-if="phase === 'voting'" class="dim center voting">
         <div class="sign small-sign">
           <span class="sign-no">{{ view.stageNo }}<small>番</small></span>
@@ -1268,6 +1318,111 @@ p {
   font-size: 4.5cqw;
   color: var(--yellow);
   font-variant-numeric: tabular-nums;
+}
+
+/* 投票中の電光掲示板（途中経過を出すとき）。数字は7セグ（SevenSeg.vue）を色で光らせる */
+.board {
+  position: absolute;
+  inset: 0;
+  background: #04070c;
+  color: var(--white);
+  display: grid;
+  /* 左右は中身の幅に関係なく同じ幅（minmax(0, 1fr)）。数字の幅で輪が左右にずれないように */
+  /* 中央の列は輪の幅に固定し、輪が常に画面の左右の真ん中に来るようにする */
+  grid-template-columns: minmax(0, 1fr) 13cqw minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  align-items: center;
+  padding: 2cqw 2.5cqw 2.2cqw;
+  column-gap: 1.6cqw;
+}
+.board-side {
+  grid-row: 1;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.2cqw;
+  min-width: 0;
+}
+.side-anomaly {
+  grid-column: 1;
+  --glow: #ff2d3a;
+  color: #ff3442;
+  animation: from-left 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2) backwards;
+}
+.side-normal {
+  grid-column: 3;
+  --glow: #00a8ff;
+  color: #10b4ff;
+  animation: from-right 0.45s 0.08s cubic-bezier(0.2, 0.9, 0.3, 1.2) backwards;
+}
+.side-label {
+  font-size: 4.2cqw;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-shadow: 0 0 1.2cqw color-mix(in srgb, var(--glow) 60%, transparent);
+}
+.side-pct {
+  display: flex;
+  align-items: flex-end;
+  height: 25cqw;
+  white-space: nowrap;
+}
+.side-num {
+  height: 100%;
+}
+/* 100% は3桁。2桁と同じ幅に収まるよう高さを縮める（桁の幅の比 220:340。SevenSeg の W と PITCH から） */
+.side-num.three {
+  height: calc(100% * 220 / 340);
+}
+.side-unit {
+  font-size: 6.5cqw;
+  font-weight: 900;
+  font-style: italic;
+  line-height: 0.8;
+  margin-left: 1cqw;
+  text-shadow: 0 0 1.2cqw var(--glow);
+}
+.board-mid {
+  grid-column: 2;
+}
+.mid-box {
+  align-items: center;
+  justify-content: center;
+}
+.board .board-ring {
+  --size: 13cqw;
+  animation: pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+}
+.board-foot {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6cqw;
+}
+.board .tug {
+  width: 92cqw;
+}
+.board .tug-track {
+  height: 2.4cqw;
+  border-width: 0.25cqw;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .board-side,
+  .board-ring {
+    animation: none;
+  }
 }
 
 /* 綱引きバー：左が異変あり（赤）、右が異変なし（青） */
