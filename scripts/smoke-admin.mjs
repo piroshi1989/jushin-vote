@@ -48,6 +48,7 @@ const press = async (name) => {
   await btn(name).click();
 };
 
+drive("manualMode", '{"on":false}'); // 前の回が手動中のまま残っていても始められるように（リセットでは外れない）
 drive("reset");
 try {
   // 鍵なし
@@ -65,7 +66,8 @@ try {
   check("ロビー：次へが押せる", await enabled("次へ"));
   check("ロビー：締め切りは押せない", !(await enabled("締め切り")));
   check("ロビー：手動判定は押せない", !(await enabled("異変あり")));
-  check("手動モードの注意書き", (await text()).includes("スクリーンが手動モードのときは"));
+  // 手動モードの案内は、スクリーンが手動のときだけ出す（smoke-manual で手動中の動きを確かめる）
+  check("手動でないときは手動モードの案内を出さない", (await page.locator(".manual-banner").count()) === 0);
   await shot("01-lobby");
 
   // 計測開始 → 経過時間
@@ -132,5 +134,6 @@ try {
   check("ページのエラーなし", errors.length === 0, errors.join(" | "));
   console.log(results.join("\n"));
   await browser.close();
+  drive("manualMode", '{"on":false}');
   drive("reset");
 }

@@ -68,6 +68,10 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       if (typeof c.stageNo !== "number" || typeof c.attemptNo !== "number") return null;
       return { t: "command", rev: m.rev, command: { op: "jump", stageNo: c.stageNo, attemptNo: c.attemptNo } };
     }
+    if (c.op === "manualMode") {
+      if (typeof c.on !== "boolean") return null;
+      return { t: "command", rev: m.rev, command: { op: "manualMode", on: c.on } };
+    }
   }
   return null;
 }

@@ -45,7 +45,13 @@ const commands: Record<OpName, Command> = {
   manual: { op: "manual", choice: "anomaly" },
   reset: { op: "reset" },
   jump: { op: "jump", stageNo: 1, attemptNo: 1 },
+  manualMode: { op: "manualMode", on: true },
 };
+
+/** 手動モードの切り替えは、いまと逆の値を送ったときに効く */
+function commandFor(op: OpName, state: GameState): Command {
+  return op === "manualMode" ? { op: "manualMode", on: !state.manualMode } : commands[op];
+}
 
 function outcome(kind: OutcomeKind): Outcome {
   return { kind, venue: kind === "insufficient" ? null : "anomaly", anomaly: 3, normal: 4, manual: false };
@@ -81,12 +87,18 @@ const fixtures: [string, GameState][] = [
   ["ending", inRound({ phase: "ending", stageIdx: 1, roundStartedAt: null, endedAt: 90_000 })],
 ];
 
+/** 同じ状態で手動モードにした物 */
+const manualFixtures: [string, GameState][] = fixtures.map(([name, state]) => [
+  `${name}・手動モード`,
+  { ...state, manualMode: true },
+]);
+
 describe("allowedOps と reduce が食い違わない", () => {
-  for (const [name, state] of fixtures) {
+  for (const [name, state] of [...fixtures, ...manualFixtures]) {
     it(name, () => {
       const allowed = allowedOps(buildView(state, cfg, "admin", NOW));
       for (const op of Object.keys(commands) as OpName[]) {
-        const changed = reduce(state, { type: "command", command: commands[op] }, cfg, NOW, tally) !== null;
+        const changed = reduce(state, { type: "command", command: commandFor(op, state) }, cfg, NOW, tally) !== null;
         expect({ op, allowed: allowed.has(op) }).toEqual({ op, allowed: changed });
       }
     });
@@ -94,12 +106,24 @@ describe("allowedOps と reduce が食い違わない", () => {
 });
 
 describe("allowedOps", () => {
-  it("reset と jump はどの状態でも効く", () => {
+  it("reset と jump と manualMode はどの状態でも効く", () => {
     for (const [, state] of fixtures) {
       const allowed = allowedOps(buildView(state, cfg, "admin", NOW));
       expect(allowed.has("reset")).toBe(true);
       expect(allowed.has("jump")).toBe(true);
+      expect(allowed.has("manualMode")).toBe(true);
     }
+  });
+
+  it("手動モードの間は manualMode と reset だけ", () => {
+    for (const [, state] of manualFixtures) {
+      const allowed = allowedOps(buildView(state, cfg, "admin", NOW));
+      expect([...allowed].sort()).toEqual(["manualMode", "reset"]);
+    }
+    // vote 向けの状態にも manualMode が入るので、同じ判定になる
+    expect([...allowedOps(buildView(manualFixtures[6]![1], cfg, "vote", NOW))].sort()).toEqual(["manualMode", "reset"]);
+    // manualMode が入っていなければ false と同じ
+    expect(allowedOps({ phase: "voting", outcome: null }).has("close")).toBe(true);
   });
 
   it("startedAt が入っていない（vote 向けの状態）ロビーでは計測開始できる扱い", () => {
@@ -109,6 +133,6 @@ describe("allowedOps", () => {
 
   it("票数不足の result では次へ進めず、再投票と手動判定だけ", () => {
     const allowed = allowedOps({ phase: "result", outcome: outcome("insufficient") });
-    expect([...allowed].sort()).toEqual(["jump", "manual", "reset", "revote", "skip"]);
+    expect([...allowed].sort()).toEqual(["jump", "manual", "manualMode", "reset", "revote", "skip"]);
   });
 });

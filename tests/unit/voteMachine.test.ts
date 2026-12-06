@@ -20,6 +20,7 @@ function view(over: Partial<RoomView> = {}): RoomView {
     answer: null,
     nextStageNo: null,
     myVote: null,
+    manualMode: false,
     ...over,
   };
 }
@@ -111,6 +112,24 @@ describe("投票の状態", () => {
     expect(canVote(s, v, 20_000)).toBe(true);
     expect(canVote(s, v, 20_001)).toBe(false);
     expect(choose(s, v, "anomaly", 20_001)).toBeNull();
+  });
+
+  it("スクリーンが手動モード（挙手）のあいだは押せない", () => {
+    const v = view({ manualMode: true });
+    const s = onView(initialVoteState, v);
+    expect(canVote(s, v, 6_000)).toBe(false);
+    expect(choose(s, v, "anomaly", 6_000)).toBeNull();
+  });
+
+  it("送信中に手動モードになったら、その票は捨てて送り直さない（間に合わなかった扱いにしない）", () => {
+    const v = view();
+    let s = choose(onView(initialVoteState, v), v, "anomaly", 0)!.state;
+    s = onView(s, view({ manualMode: true }));
+    expect(s.pending).toBeNull();
+    expect(s.missed).toBe(false);
+    expect(resendIfDue(s, 10_000)).toBeNull();
+    // オンラインに戻れば、締め切り前なら押せる
+    expect(canVote(onView(s, view()), view(), 6_000)).toBe(true);
   });
 
   it("締め切りの判定はサーバー時刻、送った時刻は端末の時刻で持つ", () => {

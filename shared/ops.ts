@@ -10,12 +10,16 @@ export type OpName = Command["op"];
 /**
  * いまの状態で効く操作。
  * startedAt は screen／admin 向けの状態にだけ入る。入っていなければ（undefined）null と同じに扱う。
+ * manualMode が入っていなければ false と同じに扱う。
  */
 export function allowedOps(
-  view: Pick<RoomView, "phase" | "outcome"> & { startedAt?: number | null },
+  view: Pick<RoomView, "phase" | "outcome"> & { startedAt?: number | null; manualMode?: boolean },
 ): Set<OpName> {
   const { phase, outcome } = view;
-  const ops = new Set<OpName>(["reset", "jump"]);
+  // 手動モードの間は、サーバーの進行は止まっている。戻す操作とリセットだけ効く
+  if (view.manualMode) return new Set<OpName>(["manualMode", "reset"]);
+
+  const ops = new Set<OpName>(["reset", "jump", "manualMode"]);
 
   // 計測開始はロビーで、まだ始めていないときだけ
   if (phase === "lobby" && (view.startedAt ?? null) === null) ops.add("startClock");

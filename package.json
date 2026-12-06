@@ -16,6 +16,7 @@
     "smoke:screen": "node scripts/smoke-screen.mjs",
     "smoke:manual": "node scripts/smoke-manual.mjs",
     "smoke:admin": "node scripts/smoke-admin.mjs",
+    "smoke:offline": "node scripts/smoke-offline.mjs",
     "drive": "node scripts/drive.mjs"
   },
   "dependencies": {

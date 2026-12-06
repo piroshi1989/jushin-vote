@@ -29,6 +29,7 @@ function view(over: Partial<RoomView> = {}): RoomView {
     outcome: null,
     answer: null,
     nextStageNo: 4,
+    manualMode: false,
     ...over,
   };
 }

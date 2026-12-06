@@ -126,6 +126,16 @@ function reset() {
   send({ op: "reset" });
 }
 
+/** スクリーンのPCが落ちて「オンラインに戻す」を押せないときに、サーバーの手動中を外す */
+function releaseManual() {
+  if (!view.value?.manualMode) return;
+  const ok = confirm(
+    "サーバーの手動モードを外し、止まっていた進行とスマホの投票を再開します。スクリーンがまだ手動モードなら、また手動に戻ります。よろしいですか？",
+  );
+  if (!ok) return;
+  send({ op: "manualMode", on: false });
+}
+
 // リハ用：場面を指定して移動
 const jumpStage = ref(1);
 const jumpAttempt = ref(1);
@@ -259,7 +269,14 @@ const statusText = computed(() => {
             {{ CHOICE_LABEL.normal }}
           </button>
         </div>
-        <p class="note">スクリーンが手動モードのときは、ここの操作はスクリーンに効きません</p>
+        <div v-if="view.manualMode" class="manual-banner" role="status">
+          <p>スクリーンは手動モードです。進行はスクリーンのキーボードで行います。サーバーの進行とスマホの投票は止まっています</p>
+          <!-- スクリーンのPCが落ちて「オンラインに戻す」を押せないときのため -->
+          <button type="button" class="release" :disabled="status !== 'open'" @click="releaseManual">
+            手動モードを解除（スクリーンが使えないとき）
+          </button>
+        </div>
+        <p v-else class="note">スクリーンを手動モードにしてもここに案内が出ないときは、スクリーンの回線が切れています。挙手に切り替えたことを口頭で伝えてください</p>
       </section>
       <!-- 状態 -->
       <section class="card status-card">
@@ -614,5 +631,26 @@ p {
   background: var(--white);
   color: var(--red);
   border-color: var(--red);
+}
+.manual-banner {
+  margin: 0;
+  background: var(--red);
+  color: var(--white);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-size: 1.05rem;
+  line-height: 1.5;
+}
+.manual-banner p {
+  margin: 0 0 8px;
+}
+.release {
+  width: 100%;
+  border: 3px solid var(--white);
+  border-radius: 10px;
+  background: var(--black);
+  color: var(--yellow);
+  padding: 8px;
+  font-weight: 900;
 }
 </style>

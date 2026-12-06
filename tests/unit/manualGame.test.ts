@@ -169,6 +169,25 @@ describe("stateFromView", () => {
     expect(stateFromView({ ...view, stageNo: 99 }, cfg)).toEqual(initialState());
     expect(stateFromView({ ...view, attemptNo: 5 }, cfg)).toEqual(initialState());
   });
+
+  it("サーバーが手動モードでも、手元の状態は manualMode: false（手元のエンジンが進行する）", () => {
+    const server: GameState = { ...initialState(), phase: "voting", deadline: T0 + 10_000, manualMode: true };
+    const restored = stateFromView(buildView(server, cfg, "screen", T0), cfg);
+    expect(restored.manualMode).toBe(false);
+    expect(restored.phase).toBe("voting");
+  });
+});
+
+describe("manualMode の扱い", () => {
+  it("manualMode が立った状態を渡されても、手元では落として進行する", () => {
+    const game = new ManualGame(cfg, { ...initialState(), phase: "rules", manualMode: true }, {
+      onChange: vi.fn(),
+      storage: null,
+    });
+    expect(game.state.manualMode).toBe(false);
+    expect(game.command({ op: "next" })).toBe(true);
+    expect(game.state.phase).toBe("intro");
+  });
 });
 
 describe("ManualGame の進行", () => {
@@ -301,6 +320,14 @@ describe("保存", () => {
     const restored = new ManualGame(cfg, loadManualState(storage)!, { onChange: vi.fn(), storage });
     vi.advanceTimersByTime(2000);
     expect(restored.state.phase).toBe("playing");
+  });
+
+  it("manualMode ができる前に保存した状態も読め、manualMode: false で返す", () => {
+    const { manualMode: _m, ...old } = { ...initialState(), phase: "rules" as const };
+    storage.setItem(MANUAL_STATE_KEY, JSON.stringify(old));
+    expect(loadManualState(storage)).toEqual({ ...old, manualMode: false });
+    storage.setItem(MANUAL_STATE_KEY, JSON.stringify({ ...old, manualMode: true }));
+    expect(loadManualState(storage)?.manualMode).toBe(false);
   });
 
   it("clearManualState で消える", () => {

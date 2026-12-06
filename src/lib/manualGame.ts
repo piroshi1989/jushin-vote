@@ -50,6 +50,8 @@ export function stateFromView(view: RoomView | null, cfg: StagesConfig): GameSta
     roundStartedAt: view.roundStartedAt ?? null,
     outcome: view.outcome ?? null,
     rounds: view.rounds ?? [],
+    // 手元のエンジンが自分で進行するので、手元の状態では常に false
+    manualMode: false,
   };
 }
 
@@ -74,10 +76,11 @@ export class ManualGame {
     state: GameState,
     private readonly opts: ManualGameOptions,
   ) {
-    this.current = state;
+    // 手元では manualMode を立てない（立っていると reduce が進行を止めてしまう）
+    this.current = state.manualMode ? { ...state, manualMode: false } : state;
     this.now = opts.now ?? Date.now;
     this.storage = resolveStorage(opts.storage);
-    saveManualState(state, this.storage);
+    saveManualState(this.current, this.storage);
     this.schedule();
   }
 
@@ -155,7 +158,8 @@ export function loadManualState(storage?: Storage | null): GameState | null {
   if (raw === null) return null;
   try {
     const parsed: unknown = JSON.parse(raw);
-    return isGameState(parsed) ? parsed : null;
+    // manualMode がない（この項目ができる前に保存した）状態も読む。手元の状態では常に false
+    return isGameState(parsed) ? { ...parsed, manualMode: false } : null;
   } catch {
     return null;
   }

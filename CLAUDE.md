@@ -22,6 +22,7 @@ npm run smoke:vote          # dev サーバー起動中に、ヘッドレス Chr
 npm run smoke:screen        # dev サーバー起動中に、1920×1080 のヘッドレス Chromium で /screen を通しで確認（media/videos のダミー動画が要る）
 npm run smoke:manual        # 同じく /screen のキーボード操作と手動モード（回線を切った状態も含む）
 npm run smoke:admin         # 同じく /admin（スマホの画面幅）
+npm run smoke:offline       # 同じく、回線を切って /screen を再読み込みし、手動モードの続きから開けるか（Service Worker）
 ```
 
 - `scripts/drive.mjs` と `smoke-*.mjs` は `.dev.vars` の `ADMIN_KEY` を読む。鍵の値は表示・出力しない。
@@ -57,14 +58,14 @@ src/      Vue 3 の画面。パスで切り替え（ルーターなし）：/vot
 
 **入り口の Worker（`worker/index.ts`）**：`/ws` と `/api/*` だけを処理する（`wrangler.jsonc` の `run_worker_first`）。それ以外は静的ファイルで、`not_found_handling: "single-page-application"` により `index.html` が返り、`src/App.vue` がパスで画面を選ぶ。screen／admin と `/api/stages` は `?key=` を `ADMIN_KEY` と比べる。
 
-**`/screen`（`src/pages/ScreenPage.vue`）**：16:9 の枠を取り、大きさは枠の幅（`cqw`）で決める。動画は選んだフォルダの File から object URL で再生し、`<video>` は場面が変わっても同じ要素を使って、prompt・voting では最終フレームを暗転して残す。どのラウンドの動画を読み込んだか（`loadedRound`）で、同じ state が届き直しても頭から再生し直さないようにしている。スクリーンに映る文字に動画ファイル名を出さない（欠けた動画のファイル名は折りたたみの「詳細」の中だけ）。キーボード操作（T・Space・Enter・R・N・←／→・M・H）は、`shared/ops.ts` の `allowedOps` で効く状態か確かめてから `command` を送る（/admin のボタンも同じ関数で有効・無効を決める。`reduce` と食い違わないことを `tests/unit/ops.test.ts` で確かめている）。手動モードは `src/lib/manualGame.ts` が `reduce` を票数0で回し、localStorage（`jushin.manualState`、`stages.json` は `jushin.stagesCache`）に保存する。手動の間はサーバーの state で表示を上書きしない。
+**`/screen`（`src/pages/ScreenPage.vue`）**：16:9 の枠を取り、大きさは枠の幅（`cqw`）で決める。動画は選んだフォルダの File から object URL で再生し、`<video>` は場面が変わっても同じ要素を使って、prompt・voting では最終フレームを暗転して残す。どのラウンドの動画を読み込んだか（`loadedRound`）で、同じ state が届き直しても頭から再生し直さないようにしている。スクリーンに映る文字に動画ファイル名を出さない（欠けた動画のファイル名は折りたたみの「詳細」の中だけ）。キーボード操作（T・Space・Enter・R・N・←／→・M・H）は、`shared/ops.ts` の `allowedOps` で効く状態か確かめてから `command` を送る（/admin のボタンも同じ関数で有効・無効を決める。`reduce` と食い違わないことを `tests/unit/ops.test.ts` で確かめている）。手動モードは `src/lib/manualGame.ts` が `reduce` を票数0で回し、localStorage（`jushin.manualState`、`stages.json` は `jushin.stagesCache`）に保存する。手動の間はサーバーの state で表示を上書きしない。手動中かどうかは `manualMode` コマンドでサーバーに伝え（`syncManualFlag`）、サーバーは手動中なら Alarm・`videoEnded`・票・リセット以外の操作を止める。
 
 **画面側の共通部品（`src/lib/`）**：`connection.ts` は再接続（0.5→1→2→4→5秒、±30％）、30秒ごとの ping、画面復帰・回線復帰での確認（3秒以上隠れていたらつなぎ直し、それ以外は3秒待ちの ping）。最初の `state` が届くまでは「つながった」としない。単体テストは偽の WebSocket で `tests/unit/connection.test.ts`。`adminKey.ts` は /screen・/admin の鍵を URL から sessionStorage へ移してアドレスバーから消す。`wakeLock.ts` は画面の消灯止め。`screenLogic.ts` は /screen の表示用の純粋関数（バーの％、動画がそろっているか、結果の見出し、字幕）。`voteMachine.ts` は投票の状態（送信中→受付確認で投票済み、2秒で再送、ラウンドが変わったら破棄）を純粋関数で持つ。`serverClock.ts` はサーバー時刻とのずれを補正してカウントダウンする。
 
 ## 守ること
 
 - **リポジトリは GitHub の公開リポジトリ。** 本番の答えを書いた `stages.json` は、本番が終わるまでコミットしない（観客の職員が見られる）。いまの `stages.json` の答えは「（仮）」のダミー。本番用の扱いは SPEC 22章の未決事項。
-- **動画は git にもネットにも上げない**（職員の顔が映る）。動画は `media/` 配下だけに置く（`.gitignore` 済み）。`public/` は誰でも見られるので、置くのは `title.png`、`rules.png`、`robots.txt`、`_headers` だけ。
+- **動画は git にもネットにも上げない**（職員の顔が映る）。動画は `media/` 配下だけに置く（`.gitignore` 済み）。`public/` は誰でも見られるので、置くのは `title.png`、`rules.png`、`robots.txt`、`_headers`、`sw.js` だけ。`sw.js` は /screen だけが登録し（`src/lib/offline.ts`）、`/api` と鍵の付いたURLはキャッシュしない。
 - `npm run build` は `.dev.vars` を `dist/` にコピーする（Vite プラグインの動作）。`dist/` は git 対象外。
 - 公開先は `workers.dev`（Workers Free プラン）。デプロイは指示があったときだけ行う。本番当日はデプロイしない（SPEC 20章）。
 - ffmpeg を `while read` ループで回すときは `-nostdin` を付ける（付けないと一覧を読み込んでしまう）。

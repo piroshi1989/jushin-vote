@@ -29,6 +29,7 @@ import {
   resultHeadline,
   roundedPercents,
 } from "../lib/screenLogic";
+import { registerOfflineCache } from "../lib/offline";
 import { secondsLeft, useServerClock } from "../lib/serverClock";
 import { useWakeLock } from "../lib/wakeLock";
 
@@ -71,13 +72,18 @@ function ready(loaded: StagesConfig) {
   cfg.value = loaded;
   keyState.value = "ok";
   loadFailed.value = false;
+  // 回線が全く無くても再読み込みで開けるよう、画面のファイルを手元に残す（19章）。鍵が通ってから登録する
+  registerOfflineCache();
   // 手動モードの途中で再読み込みした場合は、手動のまま続ける
   const saved = loadManualState();
   if (saved && isStale(saved)) {
     // リハで切り替えたまま閉じた物が、本番に残らないようにする
     clearManualState();
   } else if (saved) {
-    startManual(saved);
+    // 手動のまま再開すると、サーバーの進行とスマホの投票も止める。リハの残りで本番を止めないよう確かめる
+    const resume = confirm("手動モードの続きがあります。手動モードのまま再開しますか？（キャンセルすると捨ててオンラインで始めます）");
+    if (resume) startManual(saved);
+    else clearManualState();
   }
   conn.start();
 }
@@ -95,12 +101,15 @@ const conn = new RoomConnection({
   url: () => wsUrl({ role: "screen", key: key ?? "" }),
   onStatus: (s) => {
     if (s !== "open") clock.resetSamples();
+    // つなぎ直したら、手動中かどうかをもう一度伝える
+    if (s === "open") syncedRev = null;
     status.value = s;
   },
   onMessage: (msg: ServerMessage) => {
     if (msg.t === "state") {
       clock.sync(msg.view.serverNow);
       serverView.value = msg.view;
+      syncManualFlag(msg.view);
       // 手動モードの間は、サーバーの状態で表示を上書きしない（19章）
       if (manual.value) return;
       // 動画が終わったことを送れないまま切れていたら、つながり直したときに送り直す
@@ -128,6 +137,29 @@ onBeforeUnmount(() => {
 });
 
 // ---------- 手動モード ----------
+
+/** 手動中かどうかを最後に伝えた rev（同じ状態に何度も送らない） */
+let syncedRev: number | null = null;
+/** 「オンラインに戻す」を押したので、サーバーの手動中を外したい */
+let releasing = false;
+
+/**
+ * サーバーに、このスクリーンが手動中かどうかを伝える。サーバーは手動中なら進行・票・/admin の操作を止め、
+ * スマホに「挙手で参加」を出す。rev が古くて捨てられたら次の state で送り直す。
+ * 手動でないスクリーンは、自分から外しには行かない（/screen が2つ開いていても取り合いにならないように）。
+ * 外すのは「オンラインに戻す」を押したときと、/admin の解除ボタンだけ
+ */
+function syncManualFlag(v: RoomView | null) {
+  if (!v || status.value !== "open") return;
+  const want = manual.value !== null ? true : releasing ? false : null;
+  if (want === null) return;
+  if (v.manualMode === want) {
+    if (!want) releasing = false;
+    return;
+  }
+  if (syncedRev === v.rev) return;
+  if (conn.send({ t: "command", rev: v.rev, command: { op: "manualMode", on: want } })) syncedRev = v.rev;
+}
 
 /** 保存した手動の進行を使う期限。これより前に最後に動いた物は、リハの残りとみなして捨てる */
 const MANUAL_STALE_MS = 6 * 60 * 60 * 1000;
@@ -169,6 +201,7 @@ function enterManual() {
   // 切り替えた時点のサーバーの状態から続ける。一度もつながっていなければ最初から
   const from = serverView.value;
   const game = startManual(stateFromView(from, cfg.value));
+  syncManualFlag(serverView.value);
   const now = manualView.value;
   if (!game || !from || !now) return;
   // 手動のラウンドIDはサーバーと別に振り直すので、読み込み済みの動画をそのまま引き継ぐ（頭から流し直さない）
@@ -192,6 +225,9 @@ function backToOnline() {
   unloadVideo();
   manual.value = null;
   manualView.value = null;
+  syncedRev = null;
+  releasing = true;
+  syncManualFlag(serverView.value);
 }
 
 // ---------- キーボード操作（8章） ----------

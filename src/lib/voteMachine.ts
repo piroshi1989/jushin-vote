@@ -27,6 +27,11 @@ export function onView(s: VoteState, view: RoomView): VoteState {
   if (view.roundId !== s.roundId) {
     next = { roundId: view.roundId, pending: null, confirmed: null, missed: false };
   }
+  // スクリーンが手動モード（挙手）になったら、送信中の票は送り直さずに捨てる。
+  // 送り直すと「投票時間外」で弾かれ、オンラインに戻っても押せなくなるため
+  if (view.manualMode && !view.myVote && next.pending) {
+    return { ...next, pending: null };
+  }
   // サーバーが記録している票が正しい（再接続・再読み込みで戻ってきた場合も）
   if (view.myVote) {
     next = { ...next, confirmed: view.myVote, pending: null, missed: false };
@@ -43,6 +48,8 @@ export function onView(s: VoteState, view: RoomView): VoteState {
  */
 export function canVote(s: VoteState, view: RoomView | null, now: number): boolean {
   if (view?.phase !== "voting" || view.roundId !== s.roundId) return false;
+  // スクリーンが手動モード（挙手）のあいだは、スマホの票を使わない（19章）
+  if (view.manualMode) return false;
   if (s.confirmed || s.pending || s.missed) return false;
   return view.deadline === null || now <= view.deadline;
 }

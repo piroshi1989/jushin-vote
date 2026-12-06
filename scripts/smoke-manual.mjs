@@ -32,6 +32,7 @@ const key = async (k) => {
   await page.waitForTimeout(700);
 };
 
+drive("manualMode", '{"on":false}'); // 前の回が手動中のまま残っていても始められるように（リセットでは外れない）
 drive("reset");
 try {
   await page.goto(`${BASE}/screen?key=${encodeURIComponent(KEY)}`);
@@ -68,6 +69,33 @@ try {
   await page.waitForSelector(".manual-badge");
   check("H で手動モード（確認つき）", true);
   await shot("01-manual-reveal");
+  // サーバーとスマホにも手動中が伝わる
+  const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, locale: "ja-JP" });
+  const phone = await phoneCtx.newPage();
+  await phone.goto(`${BASE}/vote`);
+  await phone.waitForSelector("text=参加してください", { timeout: 5000 });
+  check("スマホに「挙手で参加してください」", true);
+  await phone.screenshot({ path: `${OUT}/manual-phone.png` });
+  // /screen がもう1つ（オンラインのまま）開いていても、手動中を取り合わない
+  const other = await ctx.newPage();
+  await other.goto(`${BASE}/screen?key=${encodeURIComponent(KEY)}`);
+  await other.waitForSelector(".conn-open");
+  const revA = drive("state").rev;
+  await other.waitForTimeout(2500);
+  const revB = drive("state").rev;
+  check("/screen が2つ開いていても手動中を取り合わない", revA === revB, `rev ${revA}→${revB}`);
+  await other.close();
+  // /admin から解除しても、スクリーンがまだ手動ならまた手動に戻る
+  const adminPage = await ctx.newPage();
+  adminPage.on("dialog", (d) => d.accept());
+  await adminPage.goto(`${BASE}/admin?key=${encodeURIComponent(KEY)}`);
+  await adminPage.waitForSelector(".manual-banner");
+  await adminPage.click("text=手動モードを解除");
+  await adminPage.waitForTimeout(1500);
+  check("/admin から解除しても、手動のスクリーンがまた手動に戻す", (await adminPage.locator(".manual-banner").count()) === 1);
+  await adminPage.close();
+  const frozen = drive("next");
+  check("手動中はサーバーの進行が止まる（/admin の次へが効かない）", frozen.phase === "reveal", JSON.stringify(frozen));
   const before = drive("state");
   await key("Space"); // 手動で2番へ
   await page.waitForSelector("text=2番", { timeout: 3000 });
@@ -96,7 +124,7 @@ try {
 
   // サーバー側が進んでも、手動の表示は上書きしない
   await ctx.setOffline(false);
-  drive("next"); // サーバーは reveal → 2番 intro
+  drive("reset"); // 手動中でもリセットは効く（手動中のまま lobby へ）
   await page.waitForTimeout(1500);
   check("サーバーの状態で手動の表示を上書きしない", (await page.locator(".sign-no").first().innerText()).startsWith("3"));
 
@@ -109,6 +137,9 @@ try {
   // オンラインに戻す（確認つき）
   await page.click("text=オンラインに戻す");
   await page.waitForSelector(".conn-open");
+  await phone.waitForSelector("text=参加してください", { state: "detached", timeout: 5000 });
+  check("オンラインに戻すとスマホの「挙手」が消える", true);
+  await phoneCtx.close();
   check("オンラインに戻すとサーバーの状態を出す", (await page.locator(".manual-badge").count()) === 0 && !(await text()).includes("全ステージクリア"));
   await page.reload();
   await page.waitForSelector(".conn-open");
@@ -133,5 +164,6 @@ try {
   check("ページのエラーなし", errors.length === 0, errors.join(" | "));
   console.log(results.join("\n"));
   await browser.close();
+  drive("manualMode", '{"on":false}');
   drive("reset");
 }

@@ -36,6 +36,7 @@ for (const [name, p] of [["A", A], ["B", B]]) {
 const text = (p) => p.locator("main").innerText();
 const shot = (p, name) => p.screenshot({ path: `${OUT}/${name}.png` });
 
+drive("manualMode", '{"on":false}'); // 前の回が手動中のまま残っていても始められるように（リセットでは外れない）
 drive("reset");
 try {
 await A.goto(`${BASE}/vote`);
@@ -120,5 +121,6 @@ check("ending", true);
   check("ページのエラーなし", errors.length === 0, errors.join(" | "));
   console.log(results.join("\n"));
   await browser.close();
+  drive("manualMode", '{"on":false}');
   drive("reset");
 }
