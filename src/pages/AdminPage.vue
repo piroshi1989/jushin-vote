@@ -10,6 +10,7 @@ import { forgetAdminKey, takeAdminKey } from "../lib/adminKey";
 import { type ConnStatus, RoomConnection, wsUrl } from "../lib/connection";
 import { attemptFor, CHOICE_LABEL, resultHeadline } from "../lib/screenLogic";
 import { secondsLeft, useServerClock } from "../lib/serverClock";
+import { fetchStages, InvalidAdminKeyError } from "../lib/stagesClient";
 import { useWakeLock } from "../lib/wakeLock";
 
 // ---------- 鍵と設定（/screen と同じ流れ） ----------
@@ -24,18 +25,16 @@ let loadTimer: ReturnType<typeof setTimeout> | null = null;
 async function loadStages() {
   if (!key) return;
   try {
-    const res = await fetch(`/api/stages?key=${encodeURIComponent(key)}`, { cache: "no-store" });
-    if (res.status === 401) {
+    cfg.value = await fetchStages(key);
+    keyState.value = "ok";
+    loadFailed.value = false;
+    conn.start();
+  } catch (err) {
+    if (err instanceof InvalidAdminKeyError) {
       forgetAdminKey();
       keyState.value = "bad";
       return;
     }
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    cfg.value = (await res.json()) as StagesConfig;
-    keyState.value = "ok";
-    loadFailed.value = false;
-    conn.start();
-  } catch {
     // サーバーにつながらない。つながるまで試し続ける
     loadFailed.value = true;
     loadTimer = setTimeout(loadStages, 3000);

@@ -176,6 +176,41 @@ describe("stateFromView", () => {
     expect(restored.manualMode).toBe(false);
     expect(restored.phase).toBe("voting");
   });
+
+  it.each([-120_000, 120_000])("PC時計がサーバーから %i ms ずれていても、残り時間を引き継ぐ", (skew) => {
+    const server: GameState = {
+      ...initialState(),
+      phase: "voting",
+      deadline: T0 + 10_000,
+      startedAt: T0 - 60_000,
+      roundStartedAt: T0 - 5000,
+      rounds: [{ roundId: "r1", ms: 70_000, kind: "wrong" }],
+    };
+    // state が届いてから3秒後に手動へ切り替える。受信時刻を「現在」として使わない。
+    const received = buildView(server, cfg, "screen", T0);
+    vi.setSystemTime(T0 + 3000 + skew);
+    const restored = stateFromView(received, cfg, T0 + 3000, Date.now());
+    const game = new ManualGame(cfg, restored, { onChange: vi.fn(), storage });
+    expect(game.state.deadline! - Date.now()).toBe(7000);
+    expect(Date.now() - game.state.startedAt!).toBe(63_000);
+    expect(Date.now() - game.state.roundStartedAt!).toBe(8000);
+    expect(game.state.endedAt).toBeNull();
+    expect(game.state.rounds[0]?.ms).toBe(70_000);
+    vi.advanceTimersByTime(7499);
+    expect(game.state.phase).toBe("voting");
+    vi.advanceTimersByTime(1);
+    expect(game.state.phase).toBe("result");
+    game.stop();
+  });
+
+  it("終了時刻もPC時計に移し、計測時間と null を維持する", () => {
+    const server: GameState = { ...initialState(), phase: "ending", startedAt: T0 - 60_000, endedAt: T0 };
+    const restored = stateFromView(buildView(server, cfg, "screen", T0), cfg, T0, T0 + 120_000);
+    expect(restored.startedAt).toBe(T0 + 60_000);
+    expect(restored.endedAt).toBe(T0 + 120_000);
+    expect(restored.deadline).toBeNull();
+    expect(restored.roundStartedAt).toBeNull();
+  });
 });
 
 describe("manualMode の扱い", () => {

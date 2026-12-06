@@ -16,7 +16,11 @@ const KEY = readFileSync(join(CWD, ".dev.vars"), "utf8").match(/^ADMIN_KEY=(.*)$
 mkdirSync(OUT, { recursive: true });
 const drive = (...args) => JSON.parse(execFileSync("node", [DRIVE, BASE, ...args], { cwd: CWD, encoding: "utf8" }).trim());
 const results = [];
-const check = (name, ok, detail = "") => results.push(`${ok ? "OK  " : "FAIL"} ${name}${detail ? `  (${detail})` : ""}`);
+let failures = 0;
+const check = (name, ok, detail = "") => {
+  if (!ok) failures += 1;
+  results.push(`${ok ? "OK  " : "FAIL"} ${name}${detail ? `  (${detail})` : ""}`);
+};
 
 const browser = await chromium.launch({ executablePath: exe, args: ["--autoplay-policy=no-user-gesture-required"] });
 const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, locale: "ja-JP" });
@@ -45,14 +49,18 @@ try {
   await page.goto(`${BASE}/screen?key=${encodeURIComponent(KEY)}`);
   await page.waitForSelector(".conn-open");
 
-  // ScreenPage がまだ登録しない場合の予備（登録済みなら何もしない）
-  const hasReg = await page.evaluate(async () => {
-    await new Promise((r) => setTimeout(r, 1000));
-    return !!(await navigator.serviceWorker.getRegistration("/"));
+  // テストから登録を補わず、画面が登録した実際の /screen scope を検証する。
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 10000 });
+  const registration = await page.evaluate(async () => {
+    const screen = await navigator.serviceWorker.getRegistration("/screen");
+    return {
+      scope: screen?.scope,
+      vote: !!(await navigator.serviceWorker.getRegistration("/vote")),
+      admin: !!(await navigator.serviceWorker.getRegistration("/admin")),
+    };
   });
-  if (!hasReg) await page.evaluate(() => navigator.serviceWorker.register("/sw.js", { scope: "/" }));
-  check("Service Worker の登録", true, hasReg ? "画面が登録" : "smoke から登録");
-  await page.evaluate(() => navigator.serviceWorker.ready);
+  check("画面が /screen だけに Service Worker を登録", registration.scope === new URL("/screen", BASE).href);
+  check("/vote と /admin を制御しない", !registration.vote && !registration.admin);
 
   // 最初の読み込みは Service Worker を通っていない。画面の入れ物は install で、読み込み済みのファイルは
   // offline.ts からの一覧で保存されるはずなので、読み直さずに保存されるのを待つ
@@ -64,26 +72,18 @@ try {
   let paths = [];
   for (let i = 0; i < 20; i++) {
     paths = await cached();
-    if (paths.includes("/__offline-shell__") && paths.some((p) => p.includes("ScreenPage"))) break;
+    if (paths.includes("/__offline-shell__") && paths.some((p) => p.includes("ScreenPage")) && paths.includes("/rules.png")) break;
     await page.waitForTimeout(250);
   }
   const firstVisit = paths.includes("/__offline-shell__") && paths.some((p) => p.includes("ScreenPage"));
   check("最初に開いただけで入れ物と /screen の JS を保存", firstVisit, `${paths.length}件`);
-  // 画面が登録していない（smoke から登録した）ときは一覧が送られないので、1回読み直して保存させる
-  if (!firstVisit || !(await controlled())) {
-    await page.reload();
-    await page.waitForSelector(".conn-open");
-  }
+  check("ロビーだけの初回訪問でルール画像も保存", paths.includes("/rules.png"));
   check("Service Worker が画面を制御", await controlled());
 
   await page.locator("input[type=file]").setInputFiles(VIDEOS);
   await page.waitForSelector(".files.ok");
   await key("h");
   await page.waitForSelector(".manual-badge");
-  await key("Space"); // rules（/rules.png も保存される）
-  await page.waitForSelector("img[src='/rules.png']");
-  check("手動モードで rules へ", true);
-
   // ---- 回線を切る ----
   await ctx.setOffline(true);
   offline = true;
@@ -103,7 +103,10 @@ try {
   check("回線なしでも再読み込みで画面が出る", !/ERR_INTERNET_DISCONNECTED|インターネットに接続されていません/.test(body));
   await page.waitForSelector(".manual-badge", { timeout: 10000 });
   check("回線なしの再読み込みで手動モードのまま", true);
+  // rules は初めて回線なしで開く。オンラインで一度見せて保存漏れを隠さない。
+  await key("Space");
   await page.waitForSelector("img[src='/rules.png']");
+  await page.waitForFunction(() => document.querySelector("img[src='/rules.png']")?.naturalWidth > 0);
   const imgOk = await page.locator("img[src='/rules.png']").evaluate((img) => img.complete && img.naturalWidth > 0);
   check("ルール画像を保存した物から出す", imgOk);
   await shot("01-rules");
@@ -135,6 +138,17 @@ try {
   const bad = urls.filter((u) => u.includes("/api/") || u.includes("key="));
   check("保存した物に /api/ と key= がない", bad.length === 0, `${urls.length}件${bad.length ? `、問題 ${bad.length}件` : ""}`);
   check("画面の入れ物を保存している", urls.some((u) => u.endsWith("/__offline-shell__")));
+
+  // 完全なオフラインだけでなく、API の応答が止まる回線でも保存済み設定へ進むこと。
+  // /api は Service Worker が扱わないので、実際の fetch のタイムアウトを確認できる。
+  await page.route("**/api/stages?**", () => {});
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForSelector(".conn-open", { timeout: 10000 });
+  check("設定の応答が止まっても保存済み設定で起動", await page.locator(".stage").isVisible());
+  await key("h");
+  await page.waitForSelector(".manual-badge");
+  check("設定の応答が止まっても手動進行へ切り替えられる", true);
+  await page.unroute("**/api/stages?**");
 } catch (e) {
   check("途中で失敗", false, String(e).split("\n")[0]);
   await shot("99-failed").catch(() => {});
@@ -144,4 +158,5 @@ try {
   await browser.close();
   drive("manualMode", '{"on":false}');
   drive("reset");
+  if (failures) process.exitCode = 1;
 }
