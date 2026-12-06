@@ -1,0 +1,83 @@
+{
+  "timings": {
+    "introSec": 2,
+    "promptSec": 2,
+    "votingSec": 15,
+    "graceMs": 500,
+    "minVotes": 5,
+    "targetMinutes": 14,
+    "roundSecEstimate": 75
+  },
+  "showLiveBar": true,
+  "sound": { "enabled": true, "volume": 0.6 },
+  "stages": [
+    {
+      "no": 1,
+      "title": "受付",
+      "attempts": [
+        {
+          "file": "s1_a.mp4",
+          "isAnomaly": true,
+          "answer": "（仮）受付の異変A",
+          "captions": [{ "at": 3.0, "dur": 3.0, "text": "（仮の字幕）" }]
+        },
+        { "file": "s1_normal.mp4", "isAnomaly": false, "answer": "異変なし。いつもの受付です" },
+        { "file": "s1_b.mp4", "isAnomaly": true, "answer": "（仮）受付の異変B" }
+      ]
+    },
+    {
+      "no": 2,
+      "title": "診察",
+      "attempts": [
+        { "file": "s2_normal.mp4", "isAnomaly": false, "answer": "異変なし。いつもの診察です" },
+        { "file": "s2_a.mp4", "isAnomaly": true, "answer": "（仮）診察2の異変A" },
+        { "file": "s2_b.mp4", "isAnomaly": true, "answer": "（仮）診察2の異変B" }
+      ]
+    },
+    {
+      "no": 3,
+      "title": "検査",
+      "attempts": [
+        { "file": "s3_a.mp4", "isAnomaly": true, "answer": "（仮）検査の異変A" },
+        { "file": "s3_normal.mp4", "isAnomaly": false, "answer": "異変なし。いつもの検査です" },
+        { "file": "s3_b.mp4", "isAnomaly": true, "answer": "（仮）検査の異変B" }
+      ]
+    },
+    {
+      "no": 4,
+      "title": "診察（結果説明）",
+      "attempts": [
+        { "file": "s4_normal.mp4", "isAnomaly": false, "answer": "異変なし。いつもの結果説明です" },
+        { "file": "s4_a.mp4", "isAnomaly": true, "answer": "（仮）結果説明の異変A" },
+        { "file": "s4_b.mp4", "isAnomaly": true, "answer": "（仮）結果説明の異変B" }
+      ]
+    },
+    {
+      "no": 5,
+      "title": "処置",
+      "attempts": [
+        { "file": "s5_a.mp4", "isAnomaly": true, "answer": "（仮）処置の異変A" },
+        { "file": "s5_normal.mp4", "isAnomaly": false, "answer": "異変なし。いつもの処置です" },
+        { "file": "s5_b.mp4", "isAnomaly": true, "answer": "（仮）処置の異変B" }
+      ]
+    },
+    {
+      "no": 6,
+      "title": "会計",
+      "attempts": [
+        { "file": "s6_normal.mp4", "isAnomaly": false, "answer": "異変なし。いつもの会計です" },
+        { "file": "s6_a.mp4", "isAnomaly": true, "answer": "（仮）会計の異変A" },
+        { "file": "s6_b.mp4", "isAnomaly": true, "answer": "（仮）会計の異変B" }
+      ]
+    },
+    {
+      "no": 7,
+      "title": "投薬",
+      "attempts": [
+        { "file": "s7_a.mp4", "isAnomaly": true, "answer": "（仮）投薬の異変A" },
+        { "file": "s7_normal.mp4", "isAnomaly": false, "answer": "異変なし。いつもの投薬です" },
+        { "file": "s7_b.mp4", "isAnomaly": true, "answer": "（仮）投薬の異変B" }
+      ]
+    }
+  ]
+}

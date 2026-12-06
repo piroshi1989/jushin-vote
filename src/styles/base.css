@@ -1,0 +1,42 @@
+/* 黄色の背景に黒の極太文字（仕様書 1章）。タイトル画像の黄色に合わせる */
+:root {
+  --yellow: #fef403;
+  --black: #111111;
+  --red: #e2231a;
+  --blue: #1565d8;
+  --white: #ffffff;
+  --font: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic",
+    "Meiryo", system-ui, sans-serif;
+  color-scheme: only light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--yellow);
+  color: var(--black);
+  font-family: var(--font);
+  font-weight: 800;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#app {
+  min-height: 100%;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  /* ダブルタップでの拡大を止める */
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}

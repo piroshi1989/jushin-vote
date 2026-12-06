@@ -1,0 +1,18 @@
+# 動画は git にもネットにも上げない（仕様書 0章）
+media/
+*.mp4
+*.mov
+*.MOV
+*.MP4
+
+# 鍵
+.dev.vars
+.env
+.env.*
+
+# 生成物
+node_modules/
+dist/
+.wrangler/
+worker-configuration.d.ts
+*.tsbuildinfo

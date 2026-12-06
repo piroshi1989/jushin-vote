@@ -1,0 +1,19 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // Worker の名前とURLに病院名・個人名を入れない（仕様書 16章）
+  "name": "jushin-vote",
+  "main": "./worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    // /screen /vote /admin は index.html を返す。静的ファイルの配信は Worker を通らない
+    "not_found_handling": "single-page-application",
+    // この2つだけ先に Worker へ通す
+    "run_worker_first": ["/ws", "/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOM", "class_name": "Room" }]
+  },
+  // Free プランで使えるのは SQLite 保存の Durable Object だけ（仕様書 13章）
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "observability": { "enabled": true }
+}

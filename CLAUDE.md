@@ -1,0 +1,66 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+忘年会（2026-12-20、観客約100人）の余興「1484受診」用の投票アプリ。スクリーンに外来の動画を映し、観客がスマホで「異変あり／異変なし」を投票する。
+
+**仕様の正は `docs/SPEC.md`**（章番号で参照される）。動作を変えたら SPEC も直し、23章の変更履歴に1行足す。`docs/REVIEW_HANDOFF.md` は過去のレビューで、採用・不採用の判断は SPEC 側に反映済み。作業の順番は SPEC 9章。
+
+## コマンド
+
+```bash
+npm run dev                 # Vite + Cloudflare Vite プラグイン。Worker・Durable Object もローカル（workerd）で動く
+npm test                    # vitest run（unit と worker の2プロジェクト）
+npx vitest run --project unit                         # 純粋なロジックだけ（1秒未満）
+npx vitest run --project worker                       # Durable Object の結合テスト（本物の Alarm を待つので約30秒）
+npx vitest run tests/unit/game.test.ts -t "3回連続"   # 1ファイル・1テスト
+npm run typecheck           # wrangler types → vue-tsc（src）→ tsc（worker）
+npm run build
+npm run dummy-videos        # stages.json の全動画のダミーを media/videos/ に ffmpeg で作る
+npm run drive -- http://localhost:5173 next           # 司会操作をCLIから送る（next/close/revote/skip/reset/state、jump '{"stageNo":2,"attemptNo":1}'、votes N 比率）
+npm run smoke:vote          # dev サーバー起動中に、ヘッドレス Chromium のスマホ2台で /vote を通しで確認
+```
+
+- `scripts/drive.mjs` と `smoke-vote.mjs` は `.dev.vars` の `ADMIN_KEY` を読む。鍵の値は表示・出力しない。
+- `smoke-vote.mjs` は Playwright のキャッシュの Chromium（`~/.cache/ms-playwright/chromium-1254/...`）を使う。別の場所なら `CHROME_PATH` で指定。スクリーンショットは `SHOTS`（既定 `media/shots`）。
+- worker テストの鍵は `vitest.config.ts` の `miniflare.bindings` で固定値を入れている。
+- `worker-configuration.d.ts` は `wrangler types` の生成物（git 対象外）。`wrangler.jsonc` を変えたら作り直す。
+- この環境では Claude in Chrome 拡張のスクリーンショットが localhost のページでタイムアウトした。画面確認は playwright-core（ヘッドレス）で行う。
+
+## 構成の要点
+
+```
+shared/   サーバーと画面の両方で使う。判定・状態遷移・配信用の状態・通信の型
+worker/   入り口の Worker と Durable Object（部屋は "main" の1つだけ）
+src/      Vue 3 の画面。パスで切り替え（ルーターなし）：/vote、/screen、/admin
+```
+
+**状態遷移は `shared/game.ts` の純粋関数 `reduce(state, event, cfg, now, tally)` に集約**している。変化がなければ `null`、変われば `rev` を1増やした新しい状態を返す。Durable Object も、今後作る `/screen` の手動モード（サーバーなしで進行）も、同じ関数を使う前提。進行のルール（再投票できる状態、3本目の外れで次へ、など）を変えるときはここを直し、`tests/unit/game.test.ts` に足す。
+
+**ラウンドID は `roundSeq` の通番（`r12` など）**。intro に入るたびと再投票のたびに増え、リセットでも戻さない。場面・挑戦回数からは作らない（同じ場面へ戻ったときに前の票と混ざるため）。画面側は文字列の形に頼らず、サーバーから届いた `roundId` をそのまま送り返す。
+
+**観客に何を送るかは `shared/view.ts` の `buildView` だけで決める。** 答えを漏らさないための要所：
+- 正解（`answer.isAnomaly`）は result／reveal だけ、答えの文字（`answer.text`）は reveal だけ。
+- 動画ファイル名は screen／admin にだけ送る。ファイル名（`s1_normal.mp4` など）から答えが分かるので、スクリーンに映る UI にも出さない（SPEC 6・19章）。
+- `stages.json` は正解を含むので、`worker/config.ts` 経由で Worker にだけ組み込む。`src/` から import しない。起動時に `shared/validate.ts` で形式を検査し、誤りがあれば Worker が起動しない。
+
+**Durable Object（`worker/room.ts`）**
+- 進行の状態は同期 KV（`ctx.storage.kv` の `"state"`）に1件、票は SQLite の `votes(round_id, device_id)` を主キーにした表。集計はメモリに持ち、起動時と ラウンド変更時に数え直す。
+- intro→playing、prompt→voting、voting→result の期限は Alarm（1件だけ。`nextAlarmAt` が次の期限を返す）。`setTimeout` は集計（200ms）と接続数（1秒）の間引きにだけ使う。
+- WebSocket は Hibernation API。役割と端末IDは、Worker が検査したうえで `X-Room-Role`／`X-Room-Device` ヘッダーで渡し、タグと `serializeAttachment` に入れる。`ping`→`pong` は `setWebSocketAutoResponse` で自動応答。
+- 司会の操作（`command`）は、端末が最後に受け取った `rev` が現在と一致したときだけ受け付ける（`/admin` と `/screen` の同時操作で二重に進まないように）。
+- いまのラウンド以外の票は `wrongRound` で弾く。同じラウンドの再送には記録済みの票で `voteAck` を返す。
+- 集計（`tally`）と接続数（`presence`）は screen／admin にだけ送る。
+
+**入り口の Worker（`worker/index.ts`）**：`/ws` と `/api/*` だけを処理する（`wrangler.jsonc` の `run_worker_first`）。それ以外は静的ファイルで、`not_found_handling: "single-page-application"` により `index.html` が返り、`src/App.vue` がパスで画面を選ぶ。screen／admin と `/api/stages` は `?key=` を `ADMIN_KEY` と比べる。
+
+**画面側の共通部品（`src/lib/`）**：`connection.ts` は再接続（0.5→1→2→4→5秒、±30％）、30秒ごとの ping、`visibilitychange`／`online` での即時再接続。`voteMachine.ts` は投票の状態（送信中→受付確認で投票済み、2秒で再送、ラウンドが変わったら破棄）を純粋関数で持つ。`serverClock.ts` はサーバー時刻とのずれを補正してカウントダウンする。
+
+## 守ること
+
+- **リポジトリは GitHub の公開リポジトリ。** 本番の答えを書いた `stages.json` は、本番が終わるまでコミットしない（観客の職員が見られる）。いまの `stages.json` の答えは「（仮）」のダミー。本番用の扱いは SPEC 22章の未決事項。
+- **動画は git にもネットにも上げない**（職員の顔が映る）。動画は `media/` 配下だけに置く（`.gitignore` 済み）。`public/` は誰でも見られるので、置くのは `title.png`、`rules.png`、`robots.txt`、`_headers` だけ。
+- `npm run build` は `.dev.vars` を `dist/` にコピーする（Vite プラグインの動作）。`dist/` は git 対象外。
+- 公開先は `workers.dev`（Workers Free プラン）。デプロイは指示があったときだけ行う。本番当日はデプロイしない（SPEC 20章）。
+- ffmpeg を `while read` ループで回すときは `-nostdin` を付ける（付けないと一覧を読み込んでしまう）。
+- 動画の変換は WSL のホーム以下で行う（`/mnt/c` は遅い）。手順は SPEC 10章。
