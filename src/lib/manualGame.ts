@@ -32,11 +32,20 @@ const PHASES: readonly Phase[] = [
  * roundSeq は0から始める（手動の間のラウンドIDはどこにも送らないので、サーバーの通番と合わせなくてよい）。
  * view がない、または場面・動画が cfg に見つからないときは最初（lobby）から。
  */
-export function stateFromView(view: RoomView | null, cfg: StagesConfig): GameState {
+export function stateFromView(
+  view: RoomView | null,
+  cfg: StagesConfig,
+  serverNow = Date.now(),
+  localNow = Date.now(),
+): GameState {
   if (!view) return initialState();
   const stageIdx = cfg.stages.findIndex((s) => s.no === view.stageNo);
   const attemptIdx = view.attemptNo - 1;
   if (stageIdx < 0 || !cfg.stages[stageIdx]?.attempts[attemptIdx]) return initialState();
+  // 手動エンジンはPC時計で進む。切り替える「現在」の時計差だけ移し、
+  // 最後の state を受け取ってから経過した時間や、ラウンドの実測時間は巻き戻さない。
+  const offset = localNow - serverNow;
+  const localTime = (at: number | null | undefined) => at == null ? null : at + offset;
   return {
     rev: view.rev,
     phase: view.phase,
@@ -44,10 +53,10 @@ export function stateFromView(view: RoomView | null, cfg: StagesConfig): GameSta
     attemptIdx,
     revote: view.revote,
     roundSeq: 0,
-    deadline: view.deadline ?? null,
-    startedAt: view.startedAt ?? null,
-    endedAt: view.endedAt ?? null,
-    roundStartedAt: view.roundStartedAt ?? null,
+    deadline: localTime(view.deadline),
+    startedAt: localTime(view.startedAt),
+    endedAt: localTime(view.endedAt),
+    roundStartedAt: localTime(view.roundStartedAt),
     outcome: view.outcome ?? null,
     rounds: view.rounds ?? [],
     // 手元のエンジンが自分で進行するので、手元の状態では常に false

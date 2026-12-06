@@ -13,10 +13,17 @@ export function registerOfflineCache(): void {
     .then((reg) => {
       // 最初の読み込みは Service Worker を通っていないので、読み込んだファイルの一覧を渡して保存させる。
       // ?key= の付いた URL は渡さない（sw.js 側でも弾く）
-      const urls = performance
+      const loaded = performance
         .getEntriesByType("resource")
         .map((e) => e.name)
         .filter((u) => u.startsWith(location.origin) && !u.includes("/api/") && !u.includes("key="));
+      // ロビーで一度開いただけでも、回線なしで rules へ進めるようにする。
+      // 未表示の画像は Resource Timing にまだ載らないので、先に保存する。
+      const urls = [...new Set([
+        new URL("/title.png", location.origin).href,
+        new URL("/rules.png", location.origin).href,
+        ...loaded,
+      ])];
       reg.active?.postMessage({ type: "cache-urls", urls });
     })
     .catch(() => {

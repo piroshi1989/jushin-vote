@@ -33,6 +33,7 @@ import {
 } from "../lib/screenLogic";
 import { registerOfflineCache } from "../lib/offline";
 import { secondsLeft, useServerClock } from "../lib/serverClock";
+import { fetchStages, InvalidAdminKeyError } from "../lib/stagesClient";
 import { installAudioUnlock, playCues, playVideoSample, setSoundMuted, setSoundVolume, unlockAudio } from "../lib/sound";
 import { type CueMemo, cuesForView, tickForRemaining } from "../lib/soundCues";
 import { useWakeLock } from "../lib/wakeLock";
@@ -49,18 +50,16 @@ let loadTimer: ReturnType<typeof setTimeout> | null = null;
 async function loadStages() {
   if (!key) return;
   try {
-    const res = await fetch(`/api/stages?key=${encodeURIComponent(key)}`, { cache: "no-store" });
-    if (res.status === 401) {
+    const loaded = await fetchStages(key);
+    // 回線が切れて再読み込みしても、手動モードで最後まで進められるように残しておく（19章）
+    saveStagesCache(loaded);
+    ready(loaded);
+  } catch (err) {
+    if (err instanceof InvalidAdminKeyError) {
       forgetAdminKey();
       keyState.value = "bad";
       return;
     }
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const loaded = (await res.json()) as StagesConfig;
-    // 回線が切れて再読み込みしても、手動モードで最後まで進められるように残しておく（19章）
-    saveStagesCache(loaded);
-    ready(loaded);
-  } catch {
     // サーバーにつながらない。前に取得した設定があれば、それで始める（手動モードで進められる）
     const cached = loadStagesCache();
     if (cached) {
@@ -204,7 +203,7 @@ function enterManual() {
   if (!ok) return;
   // 切り替えた時点のサーバーの状態から続ける。一度もつながっていなければ最初から
   const from = serverView.value;
-  const game = startManual(stateFromView(from, cfg.value));
+  const game = startManual(stateFromView(from, cfg.value, clock.serverNow(), Date.now()));
   syncManualFlag(serverView.value);
   const now = manualView.value;
   if (!game || !from || !now) return;
