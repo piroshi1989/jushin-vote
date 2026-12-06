@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PING, PONG, type ServerMessage } from "../../shared/protocol";
 import {
+  CONNECT_TIMEOUT_MS,
   type ConnStatus,
   HIDDEN_RECONNECT_MS,
   PING_INTERVAL_MS,
@@ -195,6 +196,31 @@ describe("接続の状態", () => {
     expect(messages).toEqual([STATE]);
   });
 
+  it("接続が5秒開かなければ切って、待ち時間をおいてつなぎ直す", () => {
+    conn.start();
+    const first = last();
+    vi.advanceTimersByTime(CONNECT_TIMEOUT_MS - 1);
+    expect(first.closedByClient).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(first.closedByClient).toBe(true);
+    expect(lastStatus()).toBe("connecting");
+    vi.advanceTimersByTime(500);
+    expect(sockets()).toHaveLength(2);
+  });
+
+  it("開いても5秒何も届かなければ切ってつなぎ直す。届けば切らない", () => {
+    conn.start();
+    last().open();
+    vi.advanceTimersByTime(CONNECT_TIMEOUT_MS);
+    expect(sockets()[0]?.closedByClient).toBe(true);
+    vi.advanceTimersByTime(500);
+    last().open();
+    last().receive(STATE);
+    vi.advanceTimersByTime(CONNECT_TIMEOUT_MS * 2);
+    expect(sockets()).toHaveLength(2);
+    expect(lastStatus()).toBe("open");
+  });
+
   it("send はつながっているときだけ送り、そうでなければ false を返す", () => {
     conn.start();
     expect(conn.send({ t: "vote", roundId: "r1", choice: "anomaly" })).toBe(false);
@@ -255,13 +281,36 @@ describe("生存確認", () => {
     expect(sockets()).toHaveLength(1);
   });
 
+  it("probe：定期の確認（10秒待ち）の最中でも、3秒で見切る", () => {
+    const ws = connected();
+    vi.advanceTimersByTime(PING_INTERVAL_MS); // 定期の ping を送って10秒待ち
+    conn.probe();
+    expect(ws.sent).toEqual([PING]); // ping は重ねて送らない
+    vi.advanceTimersByTime(PROBE_TIMEOUT_MS - 1);
+    expect(sockets()).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(sockets()).toHaveLength(2);
+  });
+
+  it("probe の3秒待ちの最中に定期の確認が来ても、期限を延ばさない", () => {
+    const ws = connected();
+    vi.advanceTimersByTime(PING_INTERVAL_MS - 1000);
+    conn.probe(); // 期限は 1秒後の定期の ping から数えて2秒後
+    vi.advanceTimersByTime(1000); // 定期の ping（10秒待ち）
+    expect(ws.sent).toEqual([PING]);
+    vi.advanceTimersByTime(PROBE_TIMEOUT_MS - 1000 - 1);
+    expect(sockets()).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(sockets()).toHaveLength(2);
+  });
+
   it("probe：再接続を待っている間なら、待たずにつなぎ直す", () => {
     connected().drop();
     expect(sockets()).toHaveLength(1);
     conn.probe();
     expect(sockets()).toHaveLength(2);
-    // 予定していた再接続は取り消されている
-    vi.advanceTimersByTime(10_000);
+    // 予定していた再接続は取り消されている（接続の制限時間の手前まで見る）
+    vi.advanceTimersByTime(CONNECT_TIMEOUT_MS - 1);
     expect(sockets()).toHaveLength(2);
   });
 
@@ -298,6 +347,18 @@ describe("画面復帰・回線復帰", () => {
     expect(sockets()).toHaveLength(1);
     win.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
     expect(ws.closedByClient).toBe(true);
+    expect(sockets()).toHaveLength(2);
+  });
+
+  it("回線が戻ったとき、接続を試している最中のものは作り直す", () => {
+    conn.start();
+    const first = last();
+    win.dispatchEvent(new Event("online"));
+    expect(first.closedByClient).toBe(true);
+    expect(sockets()).toHaveLength(2);
+    // 古いほうが遅れて閉じても、新しい接続には影響しない
+    first.drop();
+    vi.advanceTimersByTime(1000);
     expect(sockets()).toHaveLength(2);
   });
 

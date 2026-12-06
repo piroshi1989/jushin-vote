@@ -18,6 +18,8 @@ export const PONG_TIMEOUT_MS = 10_000;
 export const PROBE_TIMEOUT_MS = 3_000;
 /** これより長く画面が隠れていたら、確かめずにつなぎ直す（iOS は死んだ接続を OPEN のまま見せることがある） */
 export const HIDDEN_RECONNECT_MS = 3_000;
+/** 接続を始めてから最初のメッセージが届くまでの制限時間。不通の回線ではブラウザが失敗を知らせるまで長く待つことがある */
+export const CONNECT_TIMEOUT_MS = 5_000;
 
 export interface ConnectionOptions {
   url: () => string;
@@ -42,6 +44,9 @@ export class RoomConnection {
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private pongTimer: ReturnType<typeof setTimeout> | null = null;
+  /** いま待っている pong の期限 */
+  private pongDeadline = 0;
+  private connectTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly WS: typeof WebSocket;
   private readonly now: () => number;
 
@@ -100,6 +105,14 @@ export class RoomConnection {
     }
     this.ws = ws;
     let opened = false;
+    this.connectTimer = setTimeout(() => {
+      // 開かない、または開いたのに何も届かない
+      if (ws !== this.ws) return;
+      this.ws = null;
+      ws.close();
+      if (!opened) this.full = false;
+      this.scheduleReconnect();
+    }, CONNECT_TIMEOUT_MS);
 
     ws.onopen = () => {
       if (ws !== this.ws) return;
@@ -110,6 +123,8 @@ export class RoomConnection {
     };
     ws.onmessage = (e: MessageEvent) => {
       if (ws !== this.ws || typeof e.data !== "string") return;
+      if (this.connectTimer) clearTimeout(this.connectTimer);
+      this.connectTimer = null;
       if (e.data === PONG) {
         if (this.pongTimer) clearTimeout(this.pongTimer);
         this.pongTimer = null;
@@ -162,11 +177,21 @@ export class RoomConnection {
     this.retryTimer = setTimeout(() => this.connect(), delay);
   }
 
-  /** 生存確認。timeoutMs 以内に pong が来なければ切れたとみなす */
+  /**
+   * 生存確認。timeoutMs 以内に pong が来なければ切れたとみなす。
+   * すでに確認中なら ping は送り直さず、今回の期限のほうが早ければ期限を前に倒す
+   * （定期の10秒待ちの最中に、回線復帰や再送で3秒の確認が来た場合）
+   */
   private ping(timeoutMs: number): void {
     if (this.ws?.readyState !== this.WS.OPEN) return;
-    if (this.pongTimer) return; // すでに確認中
-    this.ws.send(PING);
+    const deadline = this.now() + timeoutMs;
+    if (this.pongTimer) {
+      if (deadline >= this.pongDeadline) return;
+      clearTimeout(this.pongTimer);
+    } else {
+      this.ws.send(PING);
+    }
+    this.pongDeadline = deadline;
     this.pongTimer = setTimeout(() => {
       this.pongTimer = null;
       this.reconnectNow();
@@ -190,8 +215,11 @@ export class RoomConnection {
   };
 
   private readonly onOnline = (): void => {
-    // つながっている接続は切らずに確かめるだけにする
-    this.probe();
+    if (this.stopped) return;
+    // つながっている接続は切らずに確かめるだけにする。
+    // 接続を試している最中のものは不通の回線で始めたものなので、作り直す
+    if (this.ws?.readyState === this.WS.OPEN) this.probe();
+    else this.reconnectNow();
   };
 
   private reconnectNow(): void {
@@ -207,7 +235,8 @@ export class RoomConnection {
     if (this.retryTimer) clearTimeout(this.retryTimer);
     if (this.pingTimer) clearInterval(this.pingTimer);
     if (this.pongTimer) clearTimeout(this.pongTimer);
-    this.retryTimer = this.pingTimer = this.pongTimer = null;
+    if (this.connectTimer) clearTimeout(this.connectTimer);
+    this.retryTimer = this.pingTimer = this.pongTimer = this.connectTimer = null;
   }
 }
 
