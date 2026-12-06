@@ -2,12 +2,22 @@
 // 司会PCからスクリーンに映す画面（仕様書 3〜6章、19章）。1920×1080 の全画面が前提。
 // 動画は司会PCで選んだフォルダからブラウザ内で再生する（ネットには上げない）。
 // 動画ファイル名と答えの文字は、出してよい場面（reveal）以外では画面に出さない。
+// キーボードで司会の操作ができる（8章）。回線が使えないときは手動モードで、サーバーなしで最後まで進める（19章）。
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import { allowedOps } from "../../shared/ops";
 import type { ServerMessage } from "../../shared/protocol";
-import type { RoomView, StagesConfig } from "../../shared/types";
+import type { Command, GameState, RoomView, StagesConfig } from "../../shared/types";
 import QrCode from "../components/QrCode.vue";
 import { forgetAdminKey, takeAdminKey } from "../lib/adminKey";
 import { type ConnStatus, RoomConnection, wsUrl } from "../lib/connection";
+import {
+  clearManualState,
+  loadManualState,
+  loadStagesCache,
+  ManualGame,
+  saveStagesCache,
+  stateFromView,
+} from "../lib/manualGame";
 import {
   activeCaptions,
   anomalyPercent,
@@ -19,6 +29,7 @@ import {
   resultHeadline,
   roundedPercents,
 } from "../lib/screenLogic";
+import { registerOfflineCache } from "../lib/offline";
 import { secondsLeft, useServerClock } from "../lib/serverClock";
 import { useWakeLock } from "../lib/wakeLock";
 
@@ -41,20 +52,46 @@ async function loadStages() {
       return;
     }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    cfg.value = (await res.json()) as StagesConfig;
-    keyState.value = "ok";
-    loadFailed.value = false;
-    conn.start();
+    const loaded = (await res.json()) as StagesConfig;
+    // 回線が切れて再読み込みしても、手動モードで最後まで進められるように残しておく（19章）
+    saveStagesCache(loaded);
+    ready(loaded);
   } catch {
-    // サーバーにつながらない。つながるまで試し続ける
+    // サーバーにつながらない。前に取得した設定があれば、それで始める（手動モードで進められる）
+    const cached = loadStagesCache();
+    if (cached) {
+      ready(cached);
+      return;
+    }
     loadFailed.value = true;
     loadTimer = setTimeout(loadStages, 3000);
   }
 }
 
+function ready(loaded: StagesConfig) {
+  cfg.value = loaded;
+  keyState.value = "ok";
+  loadFailed.value = false;
+  // 回線が全く無くても再読み込みで開けるよう、画面のファイルを手元に残す（19章）。鍵が通ってから登録する
+  registerOfflineCache();
+  // 手動モードの途中で再読み込みした場合は、手動のまま続ける
+  const saved = loadManualState();
+  if (saved && isStale(saved)) {
+    // リハで切り替えたまま閉じた物が、本番に残らないようにする
+    clearManualState();
+  } else if (saved) {
+    // 手動のまま再開すると、サーバーの進行とスマホの投票も止める。リハの残りで本番を止めないよう確かめる
+    const resume = confirm("手動モードの続きがあります。手動モードのまま再開しますか？（キャンセルすると捨ててオンラインで始めます）");
+    if (resume) startManual(saved);
+    else clearManualState();
+  }
+  conn.start();
+}
+
 // ---------- 接続 ----------
 
-const view = shallowRef<RoomView | null>(null);
+/** サーバーから届いた状態 */
+const serverView = shallowRef<RoomView | null>(null);
 const tally = shallowRef<{ roundId: string; anomaly: number; normal: number } | null>(null);
 const presence = ref(0);
 const status = ref<ConnStatus>("connecting");
@@ -64,12 +101,17 @@ const conn = new RoomConnection({
   url: () => wsUrl({ role: "screen", key: key ?? "" }),
   onStatus: (s) => {
     if (s !== "open") clock.resetSamples();
+    // つなぎ直したら、手動中かどうかをもう一度伝える
+    if (s === "open") syncedRev = null;
     status.value = s;
   },
   onMessage: (msg: ServerMessage) => {
     if (msg.t === "state") {
       clock.sync(msg.view.serverNow);
-      view.value = msg.view;
+      serverView.value = msg.view;
+      syncManualFlag(msg.view);
+      // 手動モードの間は、サーバーの状態で表示を上書きしない（19章）
+      if (manual.value) return;
       // 動画が終わったことを送れないまま切れていたら、つながり直したときに送り直す
       if (msg.view.phase === "playing" && endedRound.value === msg.view.roundId) {
         conn.send({ t: "videoEnded", roundId: msg.view.roundId });
@@ -89,8 +131,195 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   conn.stop();
+  manual.value?.stop();
   if (loadTimer) clearTimeout(loadTimer);
   unloadVideo();
+});
+
+// ---------- 手動モード ----------
+
+/** 手動中かどうかを最後に伝えた rev（同じ状態に何度も送らない） */
+let syncedRev: number | null = null;
+/** 「オンラインに戻す」を押したので、サーバーの手動中を外したい */
+let releasing = false;
+
+/**
+ * サーバーに、このスクリーンが手動中かどうかを伝える。サーバーは手動中なら進行・票・/admin の操作を止め、
+ * スマホに「挙手で参加」を出す。rev が古くて捨てられたら次の state で送り直す。
+ * 手動でないスクリーンは、自分から外しには行かない（/screen が2つ開いていても取り合いにならないように）。
+ * 外すのは「オンラインに戻す」を押したときと、/admin の解除ボタンだけ
+ */
+function syncManualFlag(v: RoomView | null) {
+  if (!v || status.value !== "open") return;
+  const want = manual.value !== null ? true : releasing ? false : null;
+  if (want === null) return;
+  if (v.manualMode === want) {
+    if (!want) releasing = false;
+    return;
+  }
+  if (syncedRev === v.rev) return;
+  if (conn.send({ t: "command", rev: v.rev, command: { op: "manualMode", on: want } })) syncedRev = v.rev;
+}
+
+/** 保存した手動の進行を使う期限。これより前に最後に動いた物は、リハの残りとみなして捨てる */
+const MANUAL_STALE_MS = 6 * 60 * 60 * 1000;
+function isStale(state: GameState): boolean {
+  const last = Math.max(state.endedAt ?? 0, state.roundStartedAt ?? 0, state.startedAt ?? 0, state.deadline ?? 0);
+  return last > 0 && Date.now() - last > MANUAL_STALE_MS;
+}
+
+/** 手動モードの進行。null ならオンライン（サーバーの状態で進む） */
+const manual = shallowRef<ManualGame | null>(null);
+const manualView = shallowRef<RoomView | null>(null);
+/** 画面に出す状態 */
+const view = computed<RoomView | null>(() => (manual.value ? manualView.value : serverView.value));
+
+function startManual(state: GameState): ManualGame | null {
+  if (!cfg.value) return null;
+  manual.value?.stop();
+  const game: ManualGame = new ManualGame(cfg.value, state, {
+    onChange: () => (manualView.value = game.view()),
+  });
+  try {
+    manualView.value = game.view();
+  } catch {
+    // 保存した進行が今の stages.json と合わない（場面の数が変わったなど）。捨ててオンラインで続ける
+    game.stop();
+    clearManualState();
+    return null;
+  }
+  manual.value = game;
+  return game;
+}
+
+function enterManual() {
+  if (manual.value || !cfg.value) return;
+  const ok = confirm(
+    "手動モードに切り替えます。この回は最後まで手動（挙手と ← ／ →）で進めます。スマホの票は使いません。よろしいですか？",
+  );
+  if (!ok) return;
+  // 切り替えた時点のサーバーの状態から続ける。一度もつながっていなければ最初から
+  const from = serverView.value;
+  const game = startManual(stateFromView(from, cfg.value));
+  syncManualFlag(serverView.value);
+  const now = manualView.value;
+  if (!game || !from || !now) return;
+  // 手動のラウンドIDはサーバーと別に振り直すので、読み込み済みの動画をそのまま引き継ぐ（頭から流し直さない）
+  const wasLoaded = loadedRound.value === from.roundId;
+  const wasEnded = endedRound.value === from.roundId;
+  if (wasLoaded) loadedRound.value = now.roundId;
+  if (wasEnded) {
+    endedRound.value = now.roundId;
+    // 動画は終わったのに videoEnded が届かないまま切れていた場合は、ここで投票へ進める
+    if (now.phase === "playing") game.videoEnded(now.roundId);
+  }
+}
+
+function backToOnline() {
+  if (!manual.value) return;
+  const ok = confirm("手動の進行を捨てて、サーバーの状態から続けます。よろしいですか？（リハ用）");
+  if (!ok) return;
+  manual.value.stop();
+  clearManualState();
+  // 手動のラウンドID（r1, r2…）がサーバーの物と重なることがあるので、読み込んだ動画を外してから戻す
+  unloadVideo();
+  manual.value = null;
+  manualView.value = null;
+  syncedRev = null;
+  releasing = true;
+  syncManualFlag(serverView.value);
+}
+
+// ---------- キーボード操作（8章） ----------
+
+/** M キーで効果音を消す（効果音は段階6） */
+const muted = ref(false);
+/** 押したキーの確認表示 */
+const keyFlash = ref<{ text: string; ok: boolean } | null>(null);
+let flashTimer: ReturnType<typeof setTimeout> | null = null;
+
+function flash(text: string, ok: boolean) {
+  keyFlash.value = { text, ok };
+  if (flashTimer) clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => (keyFlash.value = null), 1500);
+}
+
+/** キーの物理的な位置（e.code）で引く。日本語入力がオンでも効くように */
+const KEY_COMMANDS: Record<string, { command: Command; label: string }> = {
+  KeyT: { command: { op: "startClock" }, label: "計測開始" },
+  Space: { command: { op: "next" }, label: "次へ" },
+  Enter: { command: { op: "close" }, label: "締め切り" },
+  NumpadEnter: { command: { op: "close" }, label: "締め切り" },
+  KeyR: { command: { op: "revote" }, label: "再投票" },
+  KeyN: { command: { op: "skip" }, label: "スキップ" },
+  ArrowLeft: { command: { op: "manual", choice: "anomaly" }, label: "判定：異変あり" },
+  ArrowRight: { command: { op: "manual", choice: "normal" }, label: "判定：異変なし" },
+};
+
+/** 連打で2つ進まないよう、同じ操作を続けて押したらこの間隔まで無視する（Space の2度押しで答え合わせが消えるなど） */
+const KEY_COOLDOWN_MS = 600;
+let lastCommand: { op: string; at: number } | null = null;
+
+function sendCommand(command: Command, label: string) {
+  const v = view.value;
+  // ← ／ → は、判定が出たあとの result では効かせない（プレゼン用リモコンや押し間違いで判定が書き換わらないように）
+  if (command.op === "manual" && v?.phase === "result" && v.outcome && v.outcome.kind !== "insufficient") {
+    flash(`${label}（判定が出たあとは /admin から）`, false);
+    return;
+  }
+  const game = manual.value;
+  const sv = serverView.value;
+  const usable = game ? !!v && allowedOps(v).has(command.op) : !!sv && status.value === "open" && allowedOps(sv).has(command.op);
+  if (!usable) {
+    flash(`${label}（いまは効きません）`, false);
+    return;
+  }
+  // 連打の抑止は、実際に進める操作にだけかける
+  const t = performance.now();
+  if (lastCommand && lastCommand.op === command.op && t - lastCommand.at < KEY_COOLDOWN_MS) {
+    flash(`${label}（続けて押したので無視しました）`, false);
+    return;
+  }
+  if (game) {
+    const ok = game.command(command);
+    if (ok) lastCommand = { op: command.op, at: t };
+    flash(ok ? label : `${label}（いまは効きません）`, ok);
+    return;
+  }
+  if (!sv) return;
+  const sent = conn.send({ t: "command", rev: sv.rev, command });
+  if (sent) lastCommand = { op: command.op, at: t };
+  flash(sent ? label : `${label}（送れませんでした）`, sent);
+}
+
+function onKeyDown(e: KeyboardEvent) {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !cfg.value) return;
+  const target = e.target as HTMLElement | null;
+  if (target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;
+  const key = e.code;
+  const entry = KEY_COMMANDS[key];
+  if (entry && key === "Space" && needsClick.value && view.value?.phase === "playing") {
+    // 自動再生が止められているときの Space は「再生」にする（動画を見せずに投票へ進まないように）
+    playVideo();
+  } else if (entry) {
+    sendCommand(entry.command, entry.label);
+  } else if (key === "KeyM") {
+    muted.value = !muted.value;
+    flash(muted.value ? "効果音を消しました" : "効果音を戻しました", true);
+  } else if (key === "KeyH") {
+    enterManual();
+  } else {
+    return;
+  }
+  // Space でのスクロールや、フォーカスのあるボタンが押されるのを止める
+  e.preventDefault();
+  (document.activeElement as HTMLElement | null)?.blur?.();
+}
+
+onMounted(() => window.addEventListener("keydown", onKeyDown));
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onKeyDown);
+  if (flashTimer) clearTimeout(flashTimer);
 });
 
 // ---------- 動画フォルダ ----------
@@ -199,6 +428,10 @@ function onVideoEnded() {
   const round = loadedRound.value;
   if (!v || !round || round !== v.roundId) return;
   endedRound.value = round;
+  if (manual.value) {
+    manual.value.videoEnded(round);
+    return;
+  }
   if (v.phase === "playing") {
     conn.send({ t: "videoEnded", roundId: round });
     // 瞬断で届いていないことがある。接続を短い待ち時間で確かめ、だめならつなぎ直して送り直す
@@ -232,7 +465,11 @@ const captions = computed(() => {
   return activeCaptions(attemptFor(cfg.value, v.stageNo, v.attemptNo)?.captions, videoTime.value);
 });
 
-const remaining = computed(() => secondsLeft(view.value?.deadline ?? null, clock.now.value));
+// 手動モードの締め切りはこの PC の時計で決めるので、ずれの補正をしない
+const remaining = computed(() => {
+  const serverTime = clock.now.value; // 200ms ごとに更新される
+  return secondsLeft(view.value?.deadline ?? null, manual.value ? Date.now() : serverTime);
+});
 
 /** バーに使う票数。結果発表では確定した数、投票中はいまのラウンドの集計 */
 const counts = computed(() => {
@@ -241,7 +478,7 @@ const counts = computed(() => {
   if ((v.phase === "result" || v.phase === "reveal") && v.outcome) {
     return { anomaly: v.outcome.anomaly, normal: v.outcome.normal };
   }
-  if (tally.value && tally.value.roundId === v.roundId) {
+  if (!manual.value && tally.value && tally.value.roundId === v.roundId) {
     return { anomaly: tally.value.anomaly, normal: tally.value.normal };
   }
   return { anomaly: 0, normal: 0 };
@@ -274,10 +511,17 @@ const shownAnomaly = useCountUp(() => percents.value.anomaly);
 const shownNormal = useCountUp(() => percents.value.normal);
 const shownTotal = useCountUp(() => totalVotes.value);
 
-const headline = computed(() => (view.value ? resultHeadline(view.value) : null));
+const headline = computed(() => {
+  const v = view.value;
+  if (!v) return null;
+  // 手動モードは挙手なので、票数不足ではなく「挙手で判定」を出す
+  if (manual.value && v.phase === "result" && v.outcome?.kind === "insufficient") {
+    return { head: "挙手で判定します", sub: "異変あり？ 異変なし？", tone: "neutral" as const };
+  }
+  return resultHeadline(v);
+});
 const judgement = computed(() => (view.value ? judgementLines(view.value) : null));
-/** 手動判定は票数でなく挙手なので、バーは出さない */
-/** 票数不足は判定していないので、判定したように見えるバーは出さない */
+/** 手動判定は票数でなく挙手なので、バーは出さない。票数不足は判定していないので、判定したように見えるバーは出さない */
 const showResultBar = computed(() => {
   const o = view.value?.outcome;
   return !!o && !o.manual && o.kind !== "insufficient";
@@ -366,17 +610,23 @@ const statusText = computed(() => {
           <span v-if="view.revote > 0" class="sign-tag">再投票</span>
         </div>
         <p class="countdown" :class="{ hurry: remaining <= 5 }">{{ remaining }}</p>
-        <div v-if="showLiveBar" class="tug">
-          <div class="tug-track">
-            <div class="tug-anomaly" :style="{ width: `${barWidth}%` }" />
-            <div class="tug-mid" />
+        <template v-if="manual">
+          <p class="hands">挙手してください</p>
+          <p class="hands-sub"><span class="l-anomaly">異変あり？</span>　<span class="l-normal">異変なし？</span></p>
+        </template>
+        <template v-else>
+          <div v-if="showLiveBar" class="tug">
+            <div class="tug-track">
+              <div class="tug-anomaly" :style="{ width: `${barWidth}%` }" />
+              <div class="tug-mid" />
+            </div>
+            <div class="tug-labels">
+              <span class="l-anomaly">{{ CHOICE_LABEL.anomaly }} {{ shownAnomaly }}%</span>
+              <span class="l-normal">{{ shownNormal }}% {{ CHOICE_LABEL.normal }}</span>
+            </div>
           </div>
-          <div class="tug-labels">
-            <span class="l-anomaly">{{ CHOICE_LABEL.anomaly }} {{ shownAnomaly }}%</span>
-            <span class="l-normal">{{ shownNormal }}% {{ CHOICE_LABEL.normal }}</span>
-          </div>
-        </div>
-        <p class="votes">投票 <strong>{{ shownTotal }}</strong> 人</p>
+          <p class="votes">投票 <strong>{{ shownTotal }}</strong> 人</p>
+        </template>
       </div>
 
       <div v-else-if="phase === 'result' && headline" class="center result" :class="`tone-${headline.tone}`">
@@ -423,7 +673,14 @@ const statusText = computed(() => {
 
       <!-- 隅：接続状態と動画フォルダ -->
       <div class="corner-left">
-        <span class="conn" :class="`conn-${status}`" role="status">{{ statusText }}</span>
+        <span v-if="manual" class="manual-badge" role="status">手動モード</span>
+        <span v-else class="conn" :class="`conn-${status}`" role="status">{{ statusText }}</span>
+        <button v-if="manual" type="button" class="pick small" @click="backToOnline">オンラインに戻す</button>
+        <button v-else-if="status !== 'open'" type="button" class="pick small" @click="enterManual">
+          手動モードへ（H）
+        </button>
+        <span v-if="muted" class="muted-badge">消音</span>
+        <span v-if="keyFlash" class="key-flash" :class="{ ng: !keyFlash.ok }">{{ keyFlash.text }}</span>
         <template v-if="phase === 'lobby' || !view || files.size === 0">
           <button type="button" class="pick small" @click="pickFolder">
             {{ files.size === 0 ? "動画フォルダを選ぶ" : "選び直す" }}
@@ -613,6 +870,34 @@ p {
   background: var(--red);
   color: var(--white);
   font-size: 1.6cqw;
+}
+.manual-badge {
+  background: var(--red);
+  color: var(--white);
+  border-radius: 0.6cqw;
+  padding: 0.4cqw 1.4cqw;
+  font-size: 2.4cqw;
+  font-weight: 900;
+}
+.muted-badge,
+.key-flash {
+  border-radius: 999px;
+  padding: 0.2cqw 0.8cqw;
+  background: var(--white);
+  color: var(--black);
+  border: 0.15cqw solid var(--black);
+}
+.key-flash.ng {
+  color: var(--red);
+  border-color: var(--red);
+}
+.hands {
+  font-size: 7cqw;
+  font-weight: 900;
+}
+.hands-sub {
+  font-size: 4cqw;
+  font-weight: 900;
 }
 .pick {
   border: 0.2cqw solid var(--black);

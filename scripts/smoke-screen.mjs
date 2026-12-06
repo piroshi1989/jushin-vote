@@ -52,6 +52,7 @@ const videoState = () =>
     return { t: v.currentTime, paused: v.paused, ended: v.ended, src: !!v.getAttribute("src") };
   });
 
+drive("manualMode", '{"on":false}'); // 前の回が手動中のまま残っていても始められるように（リセットでは外れない）
 drive("reset");
 try {
   // 鍵なし・鍵違い
@@ -195,5 +196,6 @@ try {
   console.log(results.join("\n"));
   await browser.close();
   rmSync(partial, { recursive: true, force: true });
+  drive("manualMode", '{"on":false}');
   drive("reset");
 }

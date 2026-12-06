@@ -137,6 +137,11 @@ const resultLines = computed(() => {
       <p class="big">接続中…</p>
     </div>
 
+    <div v-else-if="view.manualMode && view.phase !== 'ending'" class="center" role="status" aria-live="polite">
+      <p class="big">挙手で<br />参加してください</p>
+      <p class="rule">いまはスマホの投票を使いません。<br />スクリーンと司会の指示に従ってください</p>
+    </div>
+
     <div v-else class="content" role="status" aria-live="polite">
       <!-- 案内板：いまの場面 -->
       <section v-if="phase !== 'lobby' && phase !== 'rules' && phase !== 'ending'" class="sign">

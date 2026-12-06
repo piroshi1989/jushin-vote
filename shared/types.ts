@@ -117,6 +117,11 @@ export interface GameState {
   roundStartedAt: number | null;
   outcome: Outcome | null;
   rounds: RoundRecord[];
+  /**
+   * /screen が手動モードで進行している間 true（仕様書 19章）。
+   * この間サーバーは進行を止める：期限で進まず、票を受け付けず、手動モードの切り替えとリセット以外の操作を受け付けない
+   */
+  manualMode: boolean;
 }
 
 export type Command =
@@ -127,7 +132,8 @@ export type Command =
   | { op: "skip" }
   | { op: "manual"; choice: Choice }
   | { op: "reset" }
-  | { op: "jump"; stageNo: number; attemptNo: number };
+  | { op: "jump"; stageNo: number; attemptNo: number }
+  | { op: "manualMode"; on: boolean };
 
 export type GameEvent =
   | { type: "command"; command: Command }
@@ -159,6 +165,8 @@ export interface RoomView {
   answer: { isAnomaly: boolean; text: string | null } | null;
   /** 判定のあとに進む場面番号。最後の場面を抜けるときは null */
   nextStageNo: number | null;
+  /** /screen が手動モードで進行中か（全員に送る）。true の間、サーバーの進行は止まっている */
+  manualMode: boolean;
   /** vote のみ：このラウンドの自分の票 */
   myVote?: Choice | null;
   /** screen・admin のみ：再生する動画ファイル名 */

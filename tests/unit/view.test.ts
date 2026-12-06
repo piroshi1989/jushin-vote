@@ -91,5 +91,26 @@ describe("受信の検査", () => {
       rev: 3,
       command: { op: "manual", choice: "normal" },
     });
+    expect(parseClientMessage('{"t":"command","rev":3,"command":{"op":"manualMode","on":true}}')).toEqual({
+      t: "command",
+      rev: 3,
+      command: { op: "manualMode", on: true },
+    });
+    expect(parseClientMessage('{"t":"command","rev":3,"command":{"op":"manualMode","on":false}}')).toEqual({
+      t: "command",
+      rev: 3,
+      command: { op: "manualMode", on: false },
+    });
+    expect(parseClientMessage('{"t":"command","rev":3,"command":{"op":"manualMode","on":"yes"}}')).toBeNull();
+    expect(parseClientMessage('{"t":"command","rev":3,"command":{"op":"manualMode"}}')).toBeNull();
+  });
+});
+
+describe("手動モードの表示", () => {
+  it("vote・screen・admin のすべてに manualMode を送る", () => {
+    for (const role of ["vote", "screen", "admin"] as const) {
+      expect(buildView(initialState(), cfg, role, 0).manualMode).toBe(false);
+      expect(buildView({ ...initialState(), manualMode: true }, cfg, role, 0).manualMode).toBe(true);
+    }
   });
 });

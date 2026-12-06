@@ -304,11 +304,16 @@ export class Room extends DurableObject<Env> {
     if (!stored) return initialState();
     // roundSeq がない古い保存形式（開発中のローカルだけに存在する）。以前のラウンドIDとは形が違うので、
     // どの数から始めても重ならない。投票中に読み込むとその回の票は数え直されないが、本番前なので許容する
-    const saved: GameState = { ...stored, roundSeq: typeof stored.roundSeq === "number" ? stored.roundSeq : stored.rev };
+    const saved: GameState = {
+      ...stored,
+      roundSeq: typeof stored.roundSeq === "number" ? stored.roundSeq : stored.rev,
+      // manualMode がない古い保存形式は、手動モードでない扱い
+      manualMode: stored.manualMode === true,
+    };
     // stages.json を差し替えて場面や動画が減った場合は、最初からにする
     const stage = this.cfg.stages[saved.stageIdx];
     if (!stage || !stage.attempts[saved.attemptIdx]) {
-      return { ...initialState(), rev: saved.rev + 1, roundSeq: saved.roundSeq + 1 };
+      return { ...initialState(), rev: saved.rev + 1, roundSeq: saved.roundSeq + 1, manualMode: saved.manualMode };
     }
     return saved;
   }

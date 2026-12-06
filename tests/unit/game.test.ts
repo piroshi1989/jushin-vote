@@ -313,6 +313,74 @@ describe("投票の受付", () => {
   });
 });
 
+describe("手動モード（/screen が手動で進行している間、サーバーは止まる）", () => {
+  const voting = () => toVoting(step(step(initialState(), { op: "next" }), { op: "next" }, 1000));
+
+  it("最初は false。切り替えはどの状態でも効き、ほかは何も変えない（期限も残す）", () => {
+    expect(initialState().manualMode).toBe(false);
+    const s = voting();
+    const on = step(s, { op: "manualMode", on: true }, 5000);
+    expect(on).toEqual({ ...s, manualMode: true, rev: s.rev + 1 });
+    // 同じ値への切り替えは変化なし
+    expect(reduce(on, { type: "command", command: { op: "manualMode", on: true } }, cfg, 5000, none)).toBeNull();
+    expect(reduce(s, { type: "command", command: { op: "manualMode", on: false } }, cfg, 5000, none)).toBeNull();
+    const off = step(on, { op: "manualMode", on: false }, 6000);
+    expect(off).toEqual({ ...s, rev: s.rev + 2 });
+    // lobby でも切り替えられる
+    expect(step(initialState(), { op: "manualMode", on: true }).manualMode).toBe(true);
+  });
+
+  it("手動の間は、リセット以外の操作・動画の終了・期限で進まない", () => {
+    const s = step(voting(), { op: "manualMode", on: true });
+    const ops: Command[] = [
+      { op: "startClock" },
+      { op: "next" },
+      { op: "close" },
+      { op: "revote" },
+      { op: "skip" },
+      { op: "manual", choice: "anomaly" },
+      { op: "jump", stageNo: 2, attemptNo: 1 },
+    ];
+    for (const command of ops) {
+      expect(reduce(s, { type: "command", command }, cfg, 1000, { anomaly: 9, normal: 1 })).toBeNull();
+    }
+    expect(nextAlarmAt(s, cfg)).toBeNull();
+    expect(reduce(s, { type: "timer" }, cfg, s.deadline! + 60_000, { anomaly: 9, normal: 1 })).toBeNull();
+
+    // playing で動画の終了が届いても進まない
+    let p = reduce(step(step(initialState(), { op: "next" }), { op: "next" }, 1000), { type: "timer" }, cfg, 3000, none)!;
+    expect(p.phase).toBe("playing");
+    p = step(p, { op: "manualMode", on: true });
+    expect(reduce(p, { type: "videoEnded", roundId: roundIdOf(p) }, cfg, 4000, none)).toBeNull();
+  });
+
+  it("手動の間は票を受け付けない", () => {
+    const s = voting();
+    expect(acceptsVote(s, cfg, roundIdOf(s), s.deadline!)).toBe("ok");
+    const on = step(s, { op: "manualMode", on: true });
+    expect(acceptsVote(on, cfg, roundIdOf(on), on.deadline!)).toBe("closed");
+  });
+
+  it("リセットは効くが、手動モードは保ったまま", () => {
+    const s = step(voting(), { op: "manualMode", on: true });
+    const r = step(s, { op: "reset" });
+    expect(r.phase).toBe("lobby");
+    expect(r.manualMode).toBe(true);
+    expect(r.roundSeq).toBe(s.roundSeq + 1);
+    expect(r.rev).toBe(s.rev + 1);
+  });
+
+  it("戻したとき、過ぎていた期限は次の timer ですぐ進む", () => {
+    const s = voting();
+    const on = step(s, { op: "manualMode", on: true }, 2000);
+    const late = s.deadline! + 60_000;
+    const off = step(on, { op: "manualMode", on: false }, late);
+    expect(nextAlarmAt(off, cfg)).toBe(s.deadline! + 500);
+    const result = reduce(off, { type: "timer" }, cfg, late, none)!;
+    expect(result.phase).toBe("result");
+  });
+});
+
 describe("終了見込み", () => {
   const meta = { timings: cfg.timings, stageCount: 7 };
   it("計測前は null", () => {

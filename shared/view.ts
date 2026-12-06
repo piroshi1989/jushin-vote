@@ -41,6 +41,7 @@ export function buildView(
       ? { isAnomaly: attempt.isAnomaly, text: state.phase === "reveal" ? attempt.answer : null }
       : null,
     nextStageNo,
+    manualMode: state.manualMode,
   };
 
   if (role === "vote") {

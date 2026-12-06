@@ -88,6 +88,8 @@ let admin: Client;
 beforeEach(async () => {
   admin = await Client.open(`role=admin&key=${KEY}`);
   await admin.waitFor((m) => m.t === "state");
+  // リセットは手動モードを戻さないので、前のテストが手動のまま終わっていたら先に戻す
+  if (admin.lastState()!.manualMode) await command(admin, { op: "manualMode", on: false });
   await command(admin, { op: "reset" });
   return () => admin.close();
 });
@@ -330,6 +332,88 @@ describe("進行と投票", () => {
       expect(instance.debugSnapshot().state.phase).toBe("lobby");
       const n = state.storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM votes").one().n;
       expect(n).toBe(0);
+    });
+  });
+});
+
+describe("手動モード", () => {
+  it("screen が手動にするとサーバーは止まり、全員に知らせる。戻すと過ぎた期限から進む", async () => {
+    const screen = await Client.open(`role=screen&key=${KEY}`);
+    await screen.waitFor((m) => m.t === "state");
+    const voter = await Client.open("role=vote&device=manual-dev-01");
+    await voter.waitFor((m) => m.t === "state");
+    expect(voter.lastState()!.manualMode).toBe(false);
+
+    await command(admin, { op: "jump", stageNo: 2, attemptNo: 1 });
+    await admin.waitPhase("playing", 4000);
+    await command(admin, { op: "next" });
+    const prompt = admin.lastState()!;
+    expect(prompt.phase).toBe("prompt");
+
+    // screen から手動モードにする（rev の検査は他の操作と同じ）
+    await screen.waitFor((m) => m.t === "state" && m.view.rev === prompt.rev);
+    await command(screen, { op: "manualMode", on: true });
+    expect(screen.lastState()!.manualMode).toBe(true);
+    const vv = await voter.waitFor((m) => m.t === "state" && m.view.manualMode);
+    expect((vv as Extract<ServerMessage, { t: "state" }>).view.phase).toBe("prompt");
+    expect(await runInDurableObject(room(), (_i: Room, state) => state.storage.getAlarm())).toBeNull();
+
+    // prompt の期限（2秒）を過ぎても voting に進まない
+    await new Promise((r) => setTimeout(r, 3000));
+    await runInDurableObject(room(), (instance: Room) => {
+      expect(instance.debugSnapshot().state.phase).toBe("prompt");
+      expect(instance.debugSnapshot().state.manualMode).toBe(true);
+    });
+
+    // 手動の間は、リセット以外の操作は効かない
+    const frozen = admin.lastState()!;
+    admin.send({ t: "command", rev: frozen.rev, command: { op: "skip" } });
+    await new Promise((r) => setTimeout(r, 300));
+    await runInDurableObject(room(), (instance: Room) => {
+      expect(instance.debugSnapshot().state.rev).toBe(frozen.rev);
+    });
+
+    // 戻すと、過ぎていた期限ですぐ voting へ
+    await command(admin, { op: "manualMode", on: false });
+    const voting = await voter.waitPhase("voting", 4000);
+    expect(voting.manualMode).toBe(false);
+    await admin.waitPhase("voting", 4000);
+
+    // voting 中に手動にすると、票を受け付けず Alarm も張らない
+    await command(screen, { op: "manualMode", on: true });
+    expect(await runInDurableObject(room(), (_i: Room, state) => state.storage.getAlarm())).toBeNull();
+    voter.clear();
+    voter.send({ t: "vote", roundId: voting.roundId, choice: "normal" });
+    expect(await voter.waitFor((m) => m.t === "voteRejected")).toMatchObject({ reason: "closed" });
+
+    // 戻すと締め切りの Alarm が張り直され、票も受け付ける
+    await command(screen, { op: "manualMode", on: false });
+    expect(await runInDurableObject(room(), (_i: Room, state) => state.storage.getAlarm())).toBe(voting.deadline! + 500);
+    voter.send({ t: "vote", roundId: voting.roundId, choice: "normal" });
+    expect(await voter.waitFor((m) => m.t === "voteAck")).toMatchObject({ choice: "normal" });
+
+    voter.close();
+    screen.close();
+  }, 20_000);
+
+  it("リセットしても手動モードは残る", async () => {
+    await command(admin, { op: "jump", stageNo: 1, attemptNo: 1 });
+    await command(admin, { op: "manualMode", on: true });
+    await command(admin, { op: "reset" });
+    const view = admin.lastState()!;
+    expect(view.phase).toBe("lobby");
+    expect(view.manualMode).toBe(true);
+    await command(admin, { op: "manualMode", on: false });
+  });
+
+  it("manualMode のない古い保存形式を読むと false になる", async () => {
+    await runInDurableObject(room(), (instance: Room, state) => {
+      const { manualMode: _m, ...old } = instance.debugSnapshot().state;
+      state.storage.kv.put("state", old);
+    });
+    await evictDurableObject(room());
+    await runInDurableObject(room(), (instance: Room) => {
+      expect(instance.debugSnapshot().state.manualMode).toBe(false);
     });
   });
 });

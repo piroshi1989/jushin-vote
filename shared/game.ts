@@ -28,6 +28,7 @@ export function initialState(): GameState {
     roundStartedAt: null,
     outcome: null,
     rounds: [],
+    manualMode: false,
   };
 }
 
@@ -82,7 +83,8 @@ function outcomeFor(
 
 /** サーバーが次に起きるべき時刻。なければ null */
 export function nextAlarmAt(state: GameState, cfg: StagesConfig): number | null {
-  if (state.deadline === null) return null;
+  // 手動モードの間は期限で進めない。戻したときに過ぎていた期限は、次の Alarm ですぐ進む
+  if (state.manualMode || state.deadline === null) return null;
   if (state.phase === "intro" || state.phase === "prompt") return state.deadline;
   if (state.phase === "voting") return state.deadline + cfg.timings.graceMs;
   return null;
@@ -95,6 +97,7 @@ export function acceptsVote(
   roundId: string,
   now: number,
 ): "ok" | "closed" | "wrongRound" {
+  if (state.manualMode) return "closed";
   if (state.phase !== "voting" || state.deadline === null) return "closed";
   if (roundId !== roundIdOf(state)) return "wrongRound";
   if (now > state.deadline + cfg.timings.graceMs) return "closed";
@@ -154,6 +157,15 @@ function applyCommand(
   tally: Tally,
 ): GameState | null {
   const { phase } = state;
+
+  // 手動モードの切り替えは、どの状態でも効く。ほかは何も変えない（期限もそのまま）
+  if (command.op === "manualMode") {
+    if (state.manualMode === command.on) return null;
+    return { ...state, manualMode: command.on };
+  }
+  // 手動モードの間は /screen が進行している。サーバーの進行は止め、リセットだけ受け付ける
+  if (state.manualMode && command.op !== "reset") return null;
+
   switch (command.op) {
     case "startClock":
       if (phase !== "lobby" || state.startedAt !== null) return null;
@@ -207,8 +219,9 @@ function applyCommand(
 
     case "reset":
       // rev と roundSeq は戻さず、roundSeq は1つ進める。古い画面からの操作や古い票が、
-      // リセット後の lobby やリセット後のゲームに効かないようにする
-      return { ...initialState(), rev: state.rev, roundSeq: state.roundSeq + 1 };
+      // リセット後の lobby やリセット後のゲームに効かないようにする。
+      // 手動モードは戻さない（/screen はまだ手動で進行している）
+      return { ...initialState(), rev: state.rev, roundSeq: state.roundSeq + 1, manualMode: state.manualMode };
 
     case "jump": {
       const stageIdx = cfg.stages.findIndex((s) => s.no === command.stageNo);
@@ -236,6 +249,9 @@ export function reduce(
 
   if (event.type === "command") {
     next = applyCommand(state, event.command, cfg, now, tally);
+  } else if (state.manualMode) {
+    // 手動モードの間は、動画の終了でも期限でも進めない
+    next = null;
   } else if (event.type === "videoEnded") {
     // 現在のラウンドと合う最初の1通だけを使う
     if (state.phase === "playing" && event.roundId === roundIdOf(state)) {
