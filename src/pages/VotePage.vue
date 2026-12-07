@@ -298,7 +298,7 @@ const resultLines = computed(() => {
   min-height: 1.5em;
 }
 
-/* 終了：黄色・写真の切り抜き・黒と白の札をスクリーンとそろえる。 */
+/* 終了：タイトルと同じ1484・人物写真を、黒と白の終了メッセージの上に置く。 */
 .phone-ending {
   padding: 18px 0 24px;
 }
@@ -308,20 +308,18 @@ const resultLines = computed(() => {
 }
 .ending-picture {
   position: relative;
-  aspect-ratio: 16 / 5;
+  aspect-ratio: 16 / 7;
   align-self: center;
-  border: 4px solid var(--black);
-  border-radius: 18px;
   overflow: hidden;
 }
 .ending-picture img {
   position: absolute;
-  width: 200%;
+  width: 160%;
   max-width: none;
   height: auto;
-  left: -50%;
+  left: -30%;
   top: 50%;
-  transform: translateY(-44.5%);
+  transform: translateY(-42%);
 }
 .ending-copy {
   position: relative;

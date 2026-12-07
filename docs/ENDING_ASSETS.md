@@ -1,30 +1,22 @@
 # 終了画面の画像
 
-2026-12-07に、組み込みの `image_gen` ツールで生成した。実在の人物や既存ゲームの素材は使わず、アプリが文字・表示板・QRを重ねるための背景として使用する。
+2026-12-07に、組み込みの `image_gen` ツールで `public/title.png` を編集して作成した。主催者が指定した基準は、タイトルの「巨大な1484＋8の中の人物写真」。元の架空の人物写真と1484の構成を引き継ぎ、終了画面用の余白を確保する。
 
 | 用途 | ファイル | サイズ | 容量 |
 | --- | --- | --- | --- |
-| スクリーン | `src/assets/ending.png` | 1920×1080 | 1,293,924バイト |
-| スマホ | `src/assets/ending-mobile.png` | 720×405 | 243,399バイト |
+| スクリーン | `src/assets/ending.png` | 1920×1080 | 1,057,210バイト |
+| スマホ | `src/assets/ending-mobile.png` | 720×405 | 201,058バイト |
 
-黄色（#FFF200前後）と黒い太枠に、写真調の架空の受付・待合室を合わせた背景。上端中央、右上、下側中央は表示を重ねる余白とし、画像には文字・人物・ロゴを含めない。「受診完了！」「お大事に。」はアプリ側で描画する。
+1484と人物写真の組み合わせを中央に置き、元の「受診」と小さな案内文を取り除く。上端中央・右上・下側中央は表示板・QR・終了メッセージのために空ける。画像に含める文字は元の1484のみとし、「受診完了！」「お大事に。」はアプリ側で表示する。人物は元タイトルの架空の人物で、実在の職員や既存ゲームの素材は使わない。
 
-見た目の参考は `media/shots/stage6/review-00-lobby.png`、`ending-noimg.png`、`intro-big.png`。既存の写真の切り抜き・黄色・太い黒い札にそろえ、イラスト調、リボン、紙吹雪、追加の完了チェックマークは使わない。
+スマホでも1484と人物が途中で切れないようにし、周囲に新しい枠を追加しない。黒と白の終了メッセージは既存の札の見た目を使う。
 
-選択した生成結果をffmpegでリサイズし、PNGとして書き出した。スマホ版は同じ画像の軽量版で、縦横のレイアウトとトリミングはCSSで行う。生成元は残し、プロジェクトが参照する最終画像は上記の場所に保存している。
+選択した生成結果をffmpegで1920×1080のPNGに書き出し、同じ画像から720×405の軽量版を作成した。元の生成結果は残し、アプリが参照する最終ファイルは上記の場所に保存している。
 
-## 生成プロンプト
+## 参照画像と生成プロンプト
 
-上記3枚の画面キャプチャを見た目の参考として渡した。
-
-```text
-Use case: photorealistic-natural. Create a NEW textless ending-screen BACKGROUND for the same Japanese hospital event app shown in the three reference screenshots. These screenshots are STYLE REFERENCES, not content to reproduce. Match the existing visual language: intense bright yellow #FFF200, bold near-black graphic shapes, restrained geometry, PHOTOGRAPHIC CUTOUTS like the photo inset in the title, adult and punchy rather than cute. DO NOT reproduce any words, digits, logo, UI progress board, QR code or person from the references. Deliver a 16:9 landscape PNG background, target 1920x1080. The canvas should be mostly clean vivid yellow. In the middle band only, y=25%-57%, place one cohesive PHOTOREALISTIC photographic cutout of a modern Japanese outpatient hospital reception / waiting room: real-looking white and grey reception counter, neutral upholstered waiting chairs, glass partitions, subtle green plants, realistic materials and daylight. Use a clear near-black graphic silhouette or thick rounded frame to integrate the photographic cutout into the yellow, as bold as the existing app. No people. The photograph should feel like a real interior photograph, not an illustration, not a 3D cartoon, not hand-drawn. Keep the composition visually confident and simple, not a collection of cute small objects. Composition must preserve these absolutely EMPTY yellow areas for overlays: top center x=22%-76%, y=0%-23%; top right x=80%-100%, y=0%-25%; and the entire lower central rectangle x=15%-85%, y=60%-100%. All photographic subjects and black framing must end above y=58%. Keep the background flat, saturated, almost identical to the reference yellow; no pastel colors, no painterly texture, no gradients, no confetti, no ribbons, no balloons, no decorative cartoon outlines. There must be absolutely NO TEXT or writing anywhere, including on hospital signs or monitors. No real faces, no existing game logos/characters, no watermark. The app will add its existing heavy Japanese typography and black/white message plaques on top; do not draw these plaques into the image.
-```
-
-## 余白調整のプロンプト
-
-生成した写真調の画像を編集対象として渡し、下側の余白を広げた。
+編集対象として `public/title.png` を渡した。
 
 ```text
-Preserve this exact photorealistic hospital photograph, intense yellow background and heavy black rounded frame style. Make only one layout change: make the photographic panorama a MUCH NARROWER HORIZONTAL STRIP vertically, with the entire frame contained between y=27% and y=53% of the canvas, x=5%-95%. Crop the photograph within this shorter panoramic frame naturally rather than stretching furniture. The frame including its bottom black stroke must END BEFORE y=55%. The WHOLE lower 40% from y=60% down to the bottom must be totally empty vivid yellow, because large message plaques go there. Also keep the upper center and upper right completely empty yellow. Same 16:9 landscape composition, target1920x1080 PNG. Do not introduce any illustration, drawn objects, people, writing, digits, logos, QR codes or decorative confetti. Maintain photographic realism and the same yellow / near-black visual language of the reference.
+Edit the provided existing custom title artwork to create a matching ENDING background, keeping its identity precisely. This is the same '1484' hospital event, not a new visual style. Preserve the exact giant bold black 1484 digit shapes, including the same photographic woman and hospital waiting room clipped inside the 8, with the same photographic style, face, outfit, pose and crop. Preserve the vivid yellow background. Remove only the Japanese word 受診 and the small Japanese tagline at the bottom, replacing that lower area with the existing yellow. Then uniformly SCALE DOWN and reposition the entire original 1484-plus-photo group as one unit so it is horizontally centered, approximately 56% of total canvas width, and occupies the vertical middle region around y=23%-58%. Do not redesign or stretch the digits. Leave the top central 20%, the upper-right corner, and the entire lower 40% empty yellow for the app's progress board, QR and ending message. Keep the woman inside the 8 exactly; do not add a separate photograph, photo banner, rounded frame, extra person, hospital illustration, objects, balloons, confetti or decorations. No added captions or writing. The ONLY typography baked into this background should be the original custom 1484 logo; the app will add all Japanese ending text. Output a horizontal16:9 PNG, final target1920x1080. The goal is a faithful adaptation of the supplied existing title image, recognizable as exactly the same event branding.
 ```
