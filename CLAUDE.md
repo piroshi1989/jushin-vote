@@ -66,7 +66,7 @@ src/      Vue 3 の画面。パスで切り替え（ルーターなし）：/vot
 ## 守ること
 
 - **リポジトリは GitHub の公開リポジトリ。** 本番の答えを書いた `stages.json` は、本番が終わるまでコミットしない（観客の職員が見られる）。いまの `stages.json` の答えは「（仮）」のダミー。本番用の扱いは SPEC 22章の未決事項。
-- **動画は git にもネットにも上げない**（職員の顔が映る）。動画は `media/` 配下だけに置く（`.gitignore` 済み）。`public/` は誰でも見られるので、置くのは `title.png`、`rules.png`、`robots.txt`、`_headers`、`sw.js` だけ。終了画面の背景は `src/assets/ending.png`（置いたときだけビルドに入る。`src/lib/endingImage.ts`）。`sw.js` は /screen だけが登録し（`src/lib/offline.ts`）、`/api` と鍵の付いたURLはキャッシュしない。
+- **動画は git にもネットにも上げない**（職員の顔が映る）。動画は `media/` 配下だけに置く（`.gitignore` 済み）。`public/` は誰でも見られるので、置くのは `title.png`、`rules.png`、`robots.txt`、`_headers`、`sw.js` だけ。終了画面の画像は `src/assets/ending.png` とスマホ用の `ending-mobile.webp`（置いたときだけビルドに入る。`src/lib/endingImage.ts`）。画像に文字が入っているので、アプリは文字を重ねない。`sw.js` は /screen だけが登録し（`src/lib/offline.ts`）、`/api` と鍵の付いたURLはキャッシュしない。
 - `npm run build` は `.dev.vars` を `dist/` にコピーする（Vite プラグインの動作）。`dist/` は git 対象外。
 - 公開先は `workers.dev`（Workers Free プラン）。デプロイは指示があったときだけ行う。本番当日はデプロイしない（SPEC 20章）。
 - ffmpeg を `while read` ループで回すときは `-nostdin` を付ける（付けないと一覧を読み込んでしまう）。

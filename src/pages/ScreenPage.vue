@@ -818,16 +818,19 @@ function soundTest() {
         <p v-if="headline" class="next">{{ headline.sub }}</p>
       </div>
 
-      <template v-else-if="phase === 'ending'">
-        <!-- 背景画像（src/assets/ending.png）があれば全面に敷き、なければタイトル画像を出す -->
-        <img v-if="endingImageUrl" class="bg" :src="endingImageUrl" alt="" />
-        <div class="center ending" :class="{ 'on-image': endingImageUrl }">
+      <div v-else-if="phase === 'ending'" class="is-ending">
+        <!-- 終了画像（src/assets/ending.png）は文字入り。あれば全面に出すだけにし、表示板や札は重ねない -->
+        <template v-if="endingImageUrl">
+          <img class="bg" :src="endingImageUrl" alt="" />
+          <p class="sr-only">全ステージクリア これにて終了です。お大事になさってくださいませ</p>
+        </template>
+        <div v-else class="center ending">
           <StageTrack :total="view.totalStages" :current="view.totalStages" all-done />
-          <img v-if="!endingImageUrl" class="ending-title" src="/title.png" alt="" />
-          <p class="head">受診完了！</p>
+          <img class="ending-title" src="/title.png" alt="" />
+          <p class="head">全ステージクリア</p>
           <p class="sub">お大事に。</p>
         </div>
-      </template>
+      </div>
 
       <!-- 進行中も隅にQRを出し続ける -->
       <div
@@ -1719,13 +1722,12 @@ p {
   box-shadow: 0 0.5cqw 0 rgba(0, 0, 0, 0.85);
   animation: pop 0.5s 1.3s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
 }
-/* 背景画像の上では、表示板を上に、文字を画面の下寄りに置いて、画像の中央を隠しすぎない */
-.ending.on-image {
-  justify-content: space-between;
-  padding: 4.5cqw 6cqw 5cqw;
+.is-ending {
+  position: absolute;
+  inset: 0;
 }
-.ending.on-image .head {
-  margin-top: auto;
+.is-ending > .bg {
+  animation: fade-in 0.8s ease-out both;
 }
 
 /* ---- 入りの動き（短く。2秒の intro・prompt の中で終わる長さ） ---- */

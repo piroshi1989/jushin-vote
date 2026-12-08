@@ -260,7 +260,7 @@ try {
   await page.waitForTimeout(2500);
   const oEnd = await osc();
   drive("skip");
-  await page.waitForSelector("text=受診完了！");
+  await page.waitForSelector("text=全ステージクリア");
   await page.waitForFunction(() => document.querySelector(".is-ending > .bg")?.naturalWidth > 0);
   check("終了画面に生成した背景画像", true);
   await page.waitForTimeout(300);

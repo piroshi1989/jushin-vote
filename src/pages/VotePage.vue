@@ -212,16 +212,16 @@ const resultLines = computed(() => {
       </div>
 
       <section v-else-if="phase === 'ending'" class="center phone-ending" aria-labelledby="ending-title">
-        <div class="ending-card" :class="{ 'has-image': endingMobileImageUrl }">
-          <div v-if="endingMobileImageUrl" class="ending-picture">
-            <img :src="endingMobileImageUrl" alt="" width="720" height="405" />
-          </div>
-          <div class="ending-copy">
-            <h1 id="ending-title">受診完了！</h1>
-            <p class="ending-wish">お大事に。</p>
-            <p class="ending-thanks">ご参加ありがとうございました</p>
-          </div>
-        </div>
+        <!-- 終了画像は文字入り（全ステージクリア・お大事に）。切らずにそのまま出し、お礼だけ添える -->
+        <template v-if="endingMobileImageUrl">
+          <h1 id="ending-title" class="sr-only">全ステージクリア これにて終了です。お大事になさってくださいませ</h1>
+          <img class="ending-picture" :src="endingMobileImageUrl" alt="" width="720" height="405" />
+        </template>
+        <template v-else>
+          <h1 id="ending-title" class="big">全ステージクリア</h1>
+          <p class="ending-wish">お大事に。</p>
+        </template>
+        <p class="ending-thanks">ご参加ありがとうございました</p>
       </section>
     </div>
   </main>
@@ -298,48 +298,17 @@ const resultLines = computed(() => {
   min-height: 1.5em;
 }
 
-/* 終了：タイトルと同じ1484・人物写真を、黒と白の終了メッセージの上に置く。 */
+/* 終了：文字入りの終了画像を切らずに幅いっぱいに出し、下にお礼。画像がなければ文字だけ */
 .phone-ending {
+  gap: 16px;
   padding: 18px 0 24px;
 }
-.ending-card {
-  width: min(100%, 28rem);
-  overflow: hidden;
-}
 .ending-picture {
-  position: relative;
-  aspect-ratio: 16 / 7;
-  align-self: center;
-  overflow: hidden;
-}
-.ending-picture img {
-  position: absolute;
-  width: 160%;
-  max-width: none;
+  display: block;
+  width: min(100%, 40rem);
   height: auto;
-  left: -30%;
-  top: 50%;
-  transform: translateY(-42%);
-}
-.ending-copy {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-  padding: 8px 18px 28px;
-}
-.ending-copy h1 {
-  margin: 0;
-  padding: 10px 18px;
-  border-radius: 14px;
-  background: var(--black);
-  color: var(--yellow);
-  font-size: clamp(2rem, 10vw, 2.9rem);
-  font-weight: 900;
-  line-height: 1.2;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
+  border-radius: 12px;
+  box-shadow: 0 5px 0 var(--black);
 }
 .ending-wish {
   margin: 0;
@@ -351,28 +320,19 @@ const resultLines = computed(() => {
   font-weight: 900;
 }
 .ending-thanks {
-  margin: 2px 0 0;
-  font-size: 0.95rem;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
   line-height: 1.6;
   text-wrap: balance;
 }
-@media (orientation: landscape) and (max-height: 560px) {
-  .phone-ending {
-    padding: 8px 0 16px;
-  }
-  .ending-card.has-image {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    width: min(100%, 52rem);
-  }
-  .ending-copy {
-    justify-content: center;
-    gap: 10px;
-    padding: 18px 12px;
-  }
-  .ending-copy h1 {
-    font-size: clamp(1.6rem, 4.8vw, 2.5rem);
-  }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 /* 案内板 */

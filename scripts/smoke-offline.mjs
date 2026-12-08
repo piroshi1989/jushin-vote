@@ -121,7 +121,7 @@ try {
 
   // 終了背景はオンライン中に一度も表示していない。先行保存だけで出せること。
   for (let i = 0; i < 7; i++) await key("n");
-  await page.waitForSelector("text=受診完了！");
+  await page.waitForSelector("text=全ステージクリア");
   await page.waitForFunction(() => document.querySelector(".is-ending > .bg")?.naturalWidth > 0);
   check("未表示だった終了背景もオフラインで出せる", true);
   await shot("03-ending");

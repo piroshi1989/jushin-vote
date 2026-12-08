@@ -146,9 +146,9 @@ try {
 
   // 終了画面まで手動で進めても、オンラインに戻さない限りそのまま
   for (let i = 0; i < 6; i++) await key("n");
-  await page.waitForSelector("text=受診完了！");
+  await page.waitForSelector("text=全ステージクリア");
   await page.waitForTimeout(1500);
-  check("手動で終了画面まで進む", (await text()).includes("受診完了！"));
+  check("手動で終了画面まで進む", (await text()).includes("全ステージクリア"));
 
   // オンラインに戻す（確認つき）
   await page.click("text=オンラインに戻す");
@@ -156,7 +156,7 @@ try {
   await phone.waitForSelector("text=参加してください", { state: "detached", timeout: 5000 });
   check("オンラインに戻すとスマホの「挙手」が消える", true);
   await phoneCtx.close();
-  check("オンラインに戻すとサーバーの状態を出す", (await page.locator(".manual-badge").count()) === 0 && !(await text()).includes("受診完了！"));
+  check("オンラインに戻すとサーバーの状態を出す", (await page.locator(".manual-badge").count()) === 0 && !(await text()).includes("全ステージクリア"));
   await page.reload();
   await page.waitForSelector(".conn-open");
   check("戻したあとは再読み込みしても手動にならない", (await page.locator(".manual-badge").count()) === 0);
