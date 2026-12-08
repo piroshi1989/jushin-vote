@@ -32,6 +32,7 @@ import {
   resultHeadline,
   roundedPercents,
 } from "../lib/screenLogic";
+import { endingImageUrl } from "../lib/endingImage";
 import { registerOfflineCache } from "../lib/offline";
 import { secondsLeft, useServerClock } from "../lib/serverClock";
 import { fetchStages, InvalidAdminKeyError } from "../lib/stagesClient";
@@ -817,10 +818,18 @@ function soundTest() {
         <p v-if="headline" class="next">{{ headline.sub }}</p>
       </div>
 
-      <div v-else-if="phase === 'ending'" class="center ending">
-        <StageTrack :total="view.totalStages" :current="view.totalStages" all-done />
-        <img class="ending-title" src="/title.png" alt="" />
-        <p class="head">全ステージクリア</p>
+      <div v-else-if="phase === 'ending'" class="is-ending">
+        <!-- 終了画像（src/assets/ending.png）は文字入り。あれば全面に出すだけにし、表示板や札は重ねない -->
+        <template v-if="endingImageUrl">
+          <img class="bg" :src="endingImageUrl" alt="" />
+          <p class="sr-only">全ステージクリア これにて終了です。お大事になさってくださいませ</p>
+        </template>
+        <div v-else class="center ending">
+          <StageTrack :total="view.totalStages" :current="view.totalStages" all-done />
+          <img class="ending-title" src="/title.png" alt="" />
+          <p class="head">全ステージクリア</p>
+          <p class="sub">お大事に。</p>
+        </div>
       </div>
 
       <!-- 進行中も隅にQRを出し続ける -->
@@ -1691,7 +1700,7 @@ p {
   gap: 1.6cqw;
 }
 .ending-title {
-  width: 50cqw;
+  width: 42cqw;
   animation: pop 0.6s 0.2s ease-out both;
 }
 .ending .head {
@@ -1701,6 +1710,24 @@ p {
   padding: 0.4cqw 4cqw 0.7cqw;
   font-size: 7cqw;
   animation: pop 0.5s 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+}
+.ending .sub {
+  background: var(--white);
+  color: var(--black);
+  border-radius: 1.4cqw;
+  /* 「。」の右の空きぶん、右の余白を詰めて中央に見せる */
+  padding: 0.2cqw 1.6cqw 0.4cqw 3cqw;
+  font-size: 4.4cqw;
+  font-weight: 900;
+  box-shadow: 0 0.5cqw 0 rgba(0, 0, 0, 0.85);
+  animation: pop 0.5s 1.3s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+}
+.is-ending {
+  position: absolute;
+  inset: 0;
+}
+.is-ending > .bg {
+  animation: fade-in 0.8s ease-out both;
 }
 
 /* ---- 入りの動き（短く。2秒の intro・prompt の中で終わる長さ） ---- */
