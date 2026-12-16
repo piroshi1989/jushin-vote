@@ -17,6 +17,7 @@ npx vitest run tests/unit/game.test.ts -t "3回連続"   # 1ファイル・1テ�
 npm run typecheck           # wrangler types → vue-tsc（src）→ tsc（worker）
 npm run build
 npm run dummy-videos        # stages.json の全動画のダミーを media/videos/ に ffmpeg で作る
+npm run videos -- probe     # 本番の素材（media/raw/）を調べる。続けて convert（media/cuts.csv のとおりに変換）、check（そろっているか）。SPEC 10章
 npm run drive -- http://localhost:5173 next           # 司会操作をCLIから送る（next/close/revote/skip/reset/state、jump '{"stageNo":2,"attemptNo":1}'、votes N 比率）
 npm run smoke:vote          # dev サーバー起動中に、ヘッドレス Chromium のスマホ2台で /vote を通しで確認
 npm run smoke:screen        # dev サーバー起動中に、1920×1080 のヘッドレス Chromium で /screen を通しで確認（media/videos のダミー動画が要る）

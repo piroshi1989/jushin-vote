@@ -162,6 +162,15 @@ describe("状態遷移", () => {
     expect(s.attemptIdx).toBe(0);
   });
 
+  it("動画が1本だけの場面は、1回外したらやり直しなしで先へ進む", () => {
+    let s = step(initialState(), { op: "jump", stageNo: 2, attemptNo: 1 }, 1000);
+    // 異変なしを「異変あり」で外す
+    s = closeWith(toVoting(s), { anomaly: 9, normal: 0 });
+    expect(s.outcome?.kind).toBe("exhausted");
+    s = step(step(s, { op: "next" }), { op: "next" });
+    expect(s.phase).toBe("ending");
+  });
+
   it("最後の場面を抜けたら ending", () => {
     let s = step(initialState(), { op: "jump", stageNo: 2, attemptNo: 1 }, 1000);
     s = closeWith(toVoting(s), { anomaly: 0, normal: 9 });

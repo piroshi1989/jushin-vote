@@ -1,4 +1,4 @@
-# 「1484受診」投票アプリ 仕様書（v3.12）
+# 「1484受診」投票アプリ 仕様書（v3.13）
 
 Claude Code向けの実装仕様。リポジトリ直下に置き、このファイルを読んでから作業を始める。
 
@@ -31,7 +31,7 @@ public/
   title.png           タイトル画像（公開してよい物だけ置く）
   rules.png           ルール説明の画像
 media/                .gitignore 対象。デプロイ対象外
-  raw/stage1/ … stage7/   提出されたままの動画（各3本）
+  raw/stage1/ … stage7/   提出されたままの動画（各1〜3本）
   cuts.csv            カット位置
   videos/             変換後（平置き）。当日ブラウザで選ぶフォルダ
     s1_normal.mp4  s1_a.mp4  s1_b.mp4  s2_normal.mp4 …
@@ -218,7 +218,17 @@ lobby → rules → intro → playing → prompt → voting → result → revea
 
 ## 10. 動画の編集（ffmpeg）
 
-`media/raw/stageN/` の素材を、`media/cuts.csv` に従って `media/videos/` に一括出力するスクリプトを作る。
+`media/raw/stageN/` の素材を、`media/cuts.csv` に従って `media/videos/` に一括出力する（`scripts/videos.mjs`）。
+
+1. 素材を `media/raw/stage1/` … `stage7/` に入れる
+2. `npm run videos -- probe`：縦向き・HDR・音声なしを知らせ、前後10秒の静止画一覧を `media/check/` に、`cuts.csv` のひな形を（なければ）作る
+3. `cuts.csv` に `start`・`end`（秒。`1:03.5` の形も可。`end` が空なら最後まで）と `out` を書く。`out` が空の行は使わない
+4. `npm run videos -- convert`：先に全行を検査し、誤りがあれば何も変換しない。1本だけ直すときは `npm run videos -- convert s1_a.mp4`
+5. `npm run videos -- check`：`stages.json` の動画がそろっているか、ダミーのままの物がないかを見る（convert の最後にも出る）
+
+動画が1〜2本しかない場面は、`stages.json` の `attempts` をその本数にする。最後の1本を外したら、やり直しなしで次の場面へ進む（1本だけの場面は1回外した時点で「時間切れ！」）。
+
+変換の中身（音声がない素材には無音を付け、撮影場所などの情報は消す）：
 
 ```csv
 file,start,end,out
@@ -532,6 +542,8 @@ ffmpeg -ss 3.0 -to 28.5 -i media/raw/stage1/IMG_0012.MOV \
 | WowTalk のアプリ内ブラウザ | URL を WowTalk で配る場合、そのアプリ内ブラウザで `/vote` が開けて投票できるか（WebSocket、画面復帰後の再接続、localStorage）を iPhone と Android の実機で確かめる。だめなら「Safari／Chrome で開いてください」と案内する | リハ |
 
 ## 23. 変更履歴
+
+- v3.13（2026-12-16）：動画の確認と一括変換のスクリプト（`npm run videos`）を足す。動画が1〜2本の場面の扱いを書く（10章）
 
 - v3.12（2026-12-07）：主催者の指定で、終了画像を文字入りの「五つ星薬局のおもてなし」に差し替える。スクリーンは画像を全面に出すだけにし、札と表示板は重ねない。スマホは同じ画像の軽量版（WebP）を切らずに出し、お礼を添える。画像がないときの文字は「全ステージクリア」「お大事に。」（4章）
 
