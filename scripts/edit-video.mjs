@@ -20,6 +20,10 @@
 //   "texts": [                              // 秒は書き出した動画の時刻
 //     { "at": 0.3, "dur": 2.5, "text": "受付にて", "style": "telop" } // telop | big | red | note | caption
 //   ],
+//   "images": [                             // 画像を重ねる（秒は書き出した動画の時刻。file は media/ からの場所）
+//     { "file": "assets/funamori.png", "at": 13.6, "dur": 2.4, "w": 0.85, "x": 0.5, "y": 0.55, "slide": "up" }
+//   ],                                      // w は画面の幅に対する割合、x・y は画像の中心（0〜1）。slide:"up" で下からせり上がる
+//   （texts には "y": "60" のように縦位置の式を足せる。画像と重ならないように上へ出すとき）
 //   "sfx": [{ "at": 3.0, "type": "pon" }],  // pon | boing | whoosh | ding | don | tick
 //   "volume": 1.0,                          // 元の音の大きさ（効果音は別）
 //   "fadeOut": 0.4
@@ -45,18 +49,22 @@ const FONT = [
 const TONEMAP =
   "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv";
 
-/** 会場の後ろの席からも読める大きさ（1080p 基準） */
+/**
+ * 会場の後ろの席からも読める大きさ（1080p 基準）。
+ * 100型（1px ≒ 1.15mm）を約25m から読む想定。和文は「文字の高さ ≒ 視距離 ÷ 250」が目安（国交省のサインの指針）で、
+ * 25m なら約100px。画数の多い漢字（診察券など）は80pxだと視力0.7でつぶれたので、字幕とテロップは110px にした（仕様書 10章）
+ */
 const STYLES = {
   // 下のテロップ：白に太い黒ふち
-  telop: { size: 92, color: "white", border: 12, bcolor: "black", y: "h-th-80" },
+  telop: { size: 110, color: "white", border: 12, bcolor: "black", y: "h-th-80" },
   // 真ん中に大きく：黄色に黒ふち
   big: { size: 170, color: "0xFFF200", border: 16, bcolor: "black", y: "(h-th)/2" },
   // 真ん中に赤：ツッコミ
   red: { size: 140, color: "0xFF3B30", border: 14, bcolor: "white", y: "(h-th)/2" },
   // 左上の小さな札：早送り・場所など
-  note: { size: 64, color: "white", border: 0, box: "black@0.65", x: "60", y: "60" },
+  note: { size: 84, color: "white", border: 0, box: "black@0.65", x: "60", y: "60" },
   // セリフの字幕：下に黒い帯
-  caption: { size: 80, color: "white", border: 0, box: "black@0.7", y: "h-th-70" },
+  caption: { size: 110, color: "white", border: 0, box: "black@0.7", y: "h-th-70" },
 };
 
 /** 効果音（合成。音声ファイルは使わない） */
@@ -137,9 +145,21 @@ function validate(e, info, file) {
   for (const [i, t] of (e.texts ?? []).entries()) {
     if (!STYLES[t.style ?? "telop"]) errs.push(`texts[${i}].style が不明: ${t.style}`);
     if (!(t.at >= 0 && t.dur > 0) || typeof t.text !== "string") errs.push(`texts[${i}] は at・dur・text が要ります`);
+    // 横幅の見積もり（全角は文字サイズ、半角は半分）。画面からはみ出しそうなら知らせる
+    const st = STYLES[t.style ?? "telop"];
+    if (st && typeof t.text === "string") {
+      const w = [...t.text].reduce((n, ch) => n + (ch.charCodeAt(0) < 0x2000 ? 0.55 : 1), 0) * st.size + 2 * (st.border ?? 0) + 60;
+      if (w > 1880) console.warn(`警告: ${e.out} texts[${i}]「${t.text}」は約${Math.round(w)}px で画面の幅を超えそう（短くする）`);
+    }
   }
   for (const [i, s] of (e.sfx ?? []).entries()) {
     if (!SFX[s.type]) errs.push(`sfx[${i}].type が不明: ${s.type}`);
+  }
+  for (const [i, im] of (e.images ?? []).entries()) {
+    const p = path.resolve(MEDIA, im.file ?? "");
+    if (!p.startsWith(MEDIA + path.sep) || !existsSync(p)) errs.push(`images[${i}].file が media/ の中にありません: ${im.file}`);
+    if (!(im.at >= 0 && im.dur > 0)) errs.push(`images[${i}] は at・dur が要ります`);
+    if (im.w !== undefined && !(im.w > 0 && im.w <= 1.5)) errs.push(`images[${i}].w は 0〜1.5`);
   }
   if (errs.length) throw new Error(`${path.relative(ROOT, file)}\n- ${errs.join("\n- ")}`);
 }
@@ -209,6 +229,25 @@ function render(file) {
   }
   f.push(`${parts.join("")}concat=n=${n}:v=1:a=1[vc][ac]`);
 
+  // 画像を重ねる（テロップより下）
+  let vLabel = "vc";
+  for (const [j, im] of (e.images ?? []).entries()) {
+    const W = Math.round(1920 * (im.w ?? 0.8) / 2) * 2;
+    const a = im.at;
+    const b = im.at + im.dur;
+    const fd = Math.min(0.15, im.dur / 4);
+    f.push(
+      `[${j + 1}:v]format=rgba,scale=${W}:-2,fade=t=in:st=${num(a)}:d=${num(fd)}:alpha=1,` +
+        `fade=t=out:st=${num(b - fd)}:d=${num(fd)}:alpha=1[img${j}]`,
+    );
+    const x = `${num(im.x ?? 0.5)}*W-w/2`;
+    const y0 = `${num(im.y ?? 0.5)}*H-h/2`;
+    // せり上がり：0.25秒で画面の下から定位置へ
+    const y = im.slide === "up" ? `${y0}+H*max(0,1-(t-${num(a)})/0.25)` : y0;
+    f.push(`[${vLabel}][img${j}]overlay=x='${x}':y='${y}':eval=frame:enable='between(t,${num(a)},${num(b)})'[vi${j}]`);
+    vLabel = `vi${j}`;
+  }
+
   // テロップ
   const draws = [];
   for (const [i, t] of (e.texts ?? []).entries()) {
@@ -226,7 +265,7 @@ function render(file) {
       `fontcolor=${st.color}`,
       `line_spacing=${Math.round(st.size * 0.15)}`,
       `x=${st.x ?? "(w-tw)/2"}`,
-      `y=${st.y}`,
+      `y=${t.y ?? st.y}`,
       `alpha='${alpha}'`,
       `enable='between(t,${num(a)},${num(b)})'`,
     ];
@@ -236,7 +275,7 @@ function render(file) {
   }
   const fadeOut = e.fadeOut ?? 0.3;
   const vEnd = [...draws, fadeOut > 0 ? `fade=t=out:st=${num(total - fadeOut)}:d=${num(fadeOut)}` : null].filter(Boolean);
-  f.push(`[vc]${vEnd.length ? vEnd.join(",") : "null"}[vout]`);
+  f.push(`[${vLabel}]${vEnd.length ? vEnd.join(",") : "null"}[vout]`);
 
   // 効果音を重ねる
   const mix = [`[ac]volume=${num(e.volume ?? 1)}[base]`];
@@ -267,6 +306,7 @@ function render(file) {
   try {
     run("ffmpeg", [
       "-nostdin", "-v", "error", "-y", "-i", src,
+      ...(e.images ?? []).flatMap((im) => ["-loop", "1", "-framerate", String(FPS), "-t", num(total), "-i", path.resolve(MEDIA, im.file)]),
       "-filter_complex_script", graph, "-map", "[vout]", "-map", "[aout]",
       "-c:v", "libx264", "-crf", "20", "-preset", "medium", "-r", String(FPS),
       "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",

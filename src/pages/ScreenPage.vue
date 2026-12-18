@@ -4,6 +4,7 @@
 // 動画ファイル名と答えの文字は、出してよい場面（reveal）以外では画面に出さない。
 // キーボードで司会の操作ができる（8章）。回線が使えないときは手動モードで、サーバーなしで最後まで進める（19章）。
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import { BgmPlayer, bgmGain, bgmTransition, findBgmName } from "../lib/bgm";
 import { allowedOps } from "../../shared/ops";
 import type { ServerMessage } from "../../shared/protocol";
 import type { Command, GameState, RoomView, StagesConfig } from "../../shared/types";
@@ -325,6 +326,11 @@ function onKeyDown(e: KeyboardEvent) {
     flash(muted.value ? "効果音を消しました" : "効果音を戻しました", true);
   } else if (key === "KeyH") {
     enterManual();
+  } else if (key === "KeyB") {
+    toggleBgm();
+  } else if (key === "ArrowUp" || key === "ArrowDown") {
+    bgm.setBase(bgm.base + (key === "ArrowUp" ? 0.1 : -0.1));
+    flash(`BGM 音量 ${Math.round(bgm.base * 100)}%`, true);
   } else {
     return;
   }
@@ -360,6 +366,45 @@ function onFolderPicked(e: Event) {
   if (map.size === 0) return;
   files.value = map;
   void keepAwake();
+  loadBgm(map);
+}
+
+// ---------- BGM（17章） ----------
+// フォルダの bgm.mp3 などを通しで流し、動画の再生中だけ小さくする。いつ流すかは bgm.ts の純粋関数で決める
+
+const bgm = new BgmPlayer();
+const bgmHas = ref(false);
+const bgmOn = ref(false);
+bgm.onChange = () => {
+  bgmHas.value = bgm.hasFile;
+  bgmOn.value = bgm.playing;
+};
+onBeforeUnmount(() => bgm.dispose());
+
+function loadBgm(map: Map<string, File>) {
+  const name = findBgmName(map.keys());
+  // 流れている途中でフォルダを選び直したら、同じ位置から続ける
+  const wasAt = bgm.playing ? bgm.position : null;
+  const saved = bgm.saved();
+  bgm.setFile(name ? (map.get(name) ?? null) : null);
+  if (!name) return;
+  const p = view.value?.phase ?? null;
+  bgm.setGain(bgmGain(p));
+  if (wasAt !== null) void bgm.play(wasAt);
+  // 本番中に再読み込みした：前に流れていたら続きから（フォルダを選ぶ操作のあとなので鳴らせる）
+  else if (saved?.on && p !== null && p !== "lobby") void bgm.play(saved.pos);
+}
+
+async function toggleBgm() {
+  if (!bgm.hasFile) {
+    flash("BGMがありません（フォルダに bgm.mp3 を入れる）", false);
+  } else if (bgm.playing) {
+    bgm.stop(false);
+    flash("BGMを止めました", true);
+  } else {
+    const ok = await bgm.play();
+    flash(ok ? "BGMを流しました" : "BGMを流せませんでした", ok);
+  }
 }
 
 // ---------- 動画の再生 ----------
@@ -472,6 +517,12 @@ function onTimeUpdate() {
 // ---------- 表示 ----------
 
 const phase = computed(() => view.value?.phase ?? null);
+watch(phase, (next, prev) => {
+  bgm.setGain(bgmGain(next));
+  const t = bgmTransition(prev ?? null, next);
+  if (t === "start" && bgm.hasFile && !bgm.playing) void bgm.play(0);
+  else if (t === "stop") bgm.stop(true);
+});
 const videoVisible = computed(
   () => phase.value === "playing" || phase.value === "prompt" || phase.value === "voting",
 );
@@ -871,6 +922,9 @@ function soundTest() {
           >
             {{ soundTesting ? "音テスト中…" : files.size === 0 ? "音テスト（効果音のみ）" : "音テスト" }}
           </button>
+          <span v-if="files.size > 0 && (phase === 'lobby' || !view)" class="files" :class="{ ok: bgmHas }">
+            {{ bgmHas ? (bgmOn ? "BGM 再生中（B）" : "BGM ✓（B で試聴）") : "BGMなし" }}
+          </span>
           <span v-if="fileCheck && files.size > 0" class="files" :class="{ ok: fileCheck.ok }">
             <template v-if="fileCheck.ok">動画 {{ fileCheck.found }}/{{ fileCheck.total }} ✓</template>
             <template v-else>

@@ -12,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadStages } from "./stagesFile.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MEDIA = path.resolve(ROOT, process.env.MEDIA_DIR ?? "media");
@@ -85,7 +86,7 @@ function readCuts() {
 }
 
 const stageFiles = () =>
-  JSON.parse(readFileSync(path.join(ROOT, "stages.json"), "utf8")).stages.flatMap((s) =>
+  loadStages().stages.flatMap((s) =>
     s.attempts.map((a) => ({ no: s.no, file: a.file })),
   );
 

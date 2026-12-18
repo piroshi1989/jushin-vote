@@ -14,7 +14,8 @@ trap 'rm -rf "$TMP"' EXIT
 
 # file<TAB>場面番号<TAB>場面名<TAB>異変か
 node -e '
-  const s = require("./stages.json");
+  const fs = require("fs");
+  const s = require(fs.existsSync("./stages.prod.json") ? "./stages.prod.json" : "./stages.json");
   for (const st of s.stages) for (const a of st.attempts)
     console.log([a.file, st.no, st.title, a.isAnomaly ? "1" : "0"].join("\t"));
 ' > "$TMP/list.tsv"

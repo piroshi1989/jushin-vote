@@ -2,6 +2,7 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright-core";
+import { loadStages } from "./stagesFile.mjs";
 
 const BASE = process.env.BASE ?? "http://localhost:5173";
 const OUT = process.env.SHOTS ?? "media/shots"; // media/ は git に入らない
@@ -11,7 +12,7 @@ const exe = process.env.CHROME_PATH ?? `${process.env.HOME}/.cache/ms-playwright
 
 // 答え合わせの文字は stages.json から取る（本番の答えに差し替えても確認が通るように）。
 // この確認では場面1・1本目の結果と答えを見る。答えの中身は出力しない
-const stages = JSON.parse(readFileSync(new URL("../stages.json", import.meta.url), "utf8")).stages;
+const stages = loadStages().stages;
 const ANSWER = stages.find((s) => s.no === 1).attempts[0].answer;
 
 mkdirSync(OUT, { recursive: true });

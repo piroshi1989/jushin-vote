@@ -4,6 +4,17 @@ media/
 *.mov
 *.MOV
 *.MP4
+# 音源（BGM。録音の権利があるので上げない）
+*.webm
+*.mp3
+*.m4a
+*.wav
+*.ogg
+*.opus
+*.flac
+
+# 本番の答え（本番が終わるまでコミットしない。仕様書 7章）
+stages.prod.json
 
 # 鍵
 .dev.vars
