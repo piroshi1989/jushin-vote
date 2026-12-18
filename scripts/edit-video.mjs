@@ -25,6 +25,8 @@
 //   ],                                      // w は画面の幅に対する割合、x・y は画像の中心（0〜1）。slide:"up" で下からせり上がる
 //   （texts には "y": "60" のように縦位置の式を足せる。画像と重ならないように上へ出すとき）
 //   "sfx": [{ "at": 3.0, "type": "pon" }],  // pon | boing | whoosh | ding | don | tick
+//   "voices": [{ "file": "assets/kuma.wav", "at": 17.2, "volume": 1.0 }],  // 音声ファイルを重ねる（読み上げの声など。file は media/ からの場所）
+//   （texts の style "credit" は右上の小さな文字。読み上げソフトのクレジットなど）
 //   "volume": 1.0,                          // 元の音の大きさ（効果音は別）
 //   "fadeOut": 0.4
 // }
@@ -65,6 +67,8 @@ const STYLES = {
   note: { size: 84, color: "white", border: 0, box: "black@0.65", x: "60", y: "60" },
   // セリフの字幕：下に黒い帯
   caption: { size: 110, color: "white", border: 0, box: "black@0.7", y: "h-th-70" },
+  // 右上の小さな文字：クレジット（読ませるためではなく、表記のため。下は字幕の帯、左上は note と重なる）
+  credit: { size: 40, color: "white@0.85", border: 3, bcolor: "black@0.8", x: "w-tw-40", y: "40" },
 };
 
 /** 効果音（合成。音声ファイルは使わない） */
@@ -160,6 +164,11 @@ function validate(e, info, file) {
     if (!p.startsWith(MEDIA + path.sep) || !existsSync(p)) errs.push(`images[${i}].file が media/ の中にありません: ${im.file}`);
     if (!(im.at >= 0 && im.dur > 0)) errs.push(`images[${i}] は at・dur が要ります`);
     if (im.w !== undefined && !(im.w > 0 && im.w <= 1.5)) errs.push(`images[${i}].w は 0〜1.5`);
+  }
+  for (const [i, v] of (e.voices ?? []).entries()) {
+    const p = path.resolve(MEDIA, v.file ?? "");
+    if (!p.startsWith(MEDIA + path.sep) || !existsSync(p)) errs.push(`voices[${i}].file が media/ の中にありません: ${v.file}`);
+    if (!(v.at >= 0)) errs.push(`voices[${i}] は at が要ります`);
   }
   if (errs.length) throw new Error(`${path.relative(ROOT, file)}\n- ${errs.join("\n- ")}`);
 }
@@ -289,6 +298,15 @@ function render(file) {
     mix.push(`${gen},aformat=channel_layouts=stereo,volume=${num(s.volume ?? 1)},adelay=${delay}|${delay}[s${i}]`);
     sfxLabels.push(`[s${i}]`);
   }
+  // 音声ファイル（入力は 素材・画像のあと）
+  const voiceBase = 1 + (e.images ?? []).length;
+  for (const [i, v] of (e.voices ?? []).entries()) {
+    const delay = Math.round(v.at * 1000);
+    mix.push(
+      `[${voiceBase + i}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${num(v.volume ?? 1)},adelay=${delay}|${delay}[vo${i}]`,
+    );
+    sfxLabels.push(`[vo${i}]`);
+  }
   f.push(...mix);
   const k = 1 + sfxLabels.length;
   f.push(
@@ -307,6 +325,7 @@ function render(file) {
     run("ffmpeg", [
       "-nostdin", "-v", "error", "-y", "-i", src,
       ...(e.images ?? []).flatMap((im) => ["-loop", "1", "-framerate", String(FPS), "-t", num(total), "-i", path.resolve(MEDIA, im.file)]),
+      ...(e.voices ?? []).flatMap((v) => ["-i", path.resolve(MEDIA, v.file)]),
       "-filter_complex_script", graph, "-map", "[vout]", "-map", "[aout]",
       "-c:v", "libx264", "-crf", "20", "-preset", "medium", "-r", String(FPS),
       "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
