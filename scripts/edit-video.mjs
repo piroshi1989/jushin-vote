@@ -20,6 +20,10 @@
 //   "texts": [                              // 秒は書き出した動画の時刻
 //     { "at": 0.3, "dur": 2.5, "text": "受付にて", "style": "telop" } // telop | big | red | note | caption
 //   ],
+//   "images": [                             // 画像を重ねる（秒は書き出した動画の時刻。file は media/ からの場所）
+//     { "file": "assets/funamori.png", "at": 13.6, "dur": 2.4, "w": 0.85, "x": 0.5, "y": 0.55, "slide": "up" }
+//   ],                                      // w は画面の幅に対する割合、x・y は画像の中心（0〜1）。slide:"up" で下からせり上がる
+//   （texts には "y": "60" のように縦位置の式を足せる。画像と重ならないように上へ出すとき）
 //   "sfx": [{ "at": 3.0, "type": "pon" }],  // pon | boing | whoosh | ding | don | tick
 //   "volume": 1.0,                          // 元の音の大きさ（効果音は別）
 //   "fadeOut": 0.4
@@ -151,6 +155,12 @@ function validate(e, info, file) {
   for (const [i, s] of (e.sfx ?? []).entries()) {
     if (!SFX[s.type]) errs.push(`sfx[${i}].type が不明: ${s.type}`);
   }
+  for (const [i, im] of (e.images ?? []).entries()) {
+    const p = path.resolve(MEDIA, im.file ?? "");
+    if (!p.startsWith(MEDIA + path.sep) || !existsSync(p)) errs.push(`images[${i}].file が media/ の中にありません: ${im.file}`);
+    if (!(im.at >= 0 && im.dur > 0)) errs.push(`images[${i}] は at・dur が要ります`);
+    if (im.w !== undefined && !(im.w > 0 && im.w <= 1.5)) errs.push(`images[${i}].w は 0〜1.5`);
+  }
   if (errs.length) throw new Error(`${path.relative(ROOT, file)}\n- ${errs.join("\n- ")}`);
 }
 
@@ -219,6 +229,25 @@ function render(file) {
   }
   f.push(`${parts.join("")}concat=n=${n}:v=1:a=1[vc][ac]`);
 
+  // 画像を重ねる（テロップより下）
+  let vLabel = "vc";
+  for (const [j, im] of (e.images ?? []).entries()) {
+    const W = Math.round(1920 * (im.w ?? 0.8) / 2) * 2;
+    const a = im.at;
+    const b = im.at + im.dur;
+    const fd = Math.min(0.15, im.dur / 4);
+    f.push(
+      `[${j + 1}:v]format=rgba,scale=${W}:-2,fade=t=in:st=${num(a)}:d=${num(fd)}:alpha=1,` +
+        `fade=t=out:st=${num(b - fd)}:d=${num(fd)}:alpha=1[img${j}]`,
+    );
+    const x = `${num(im.x ?? 0.5)}*W-w/2`;
+    const y0 = `${num(im.y ?? 0.5)}*H-h/2`;
+    // せり上がり：0.25秒で画面の下から定位置へ
+    const y = im.slide === "up" ? `${y0}+H*max(0,1-(t-${num(a)})/0.25)` : y0;
+    f.push(`[${vLabel}][img${j}]overlay=x='${x}':y='${y}':eval=frame:enable='between(t,${num(a)},${num(b)})'[vi${j}]`);
+    vLabel = `vi${j}`;
+  }
+
   // テロップ
   const draws = [];
   for (const [i, t] of (e.texts ?? []).entries()) {
@@ -236,7 +265,7 @@ function render(file) {
       `fontcolor=${st.color}`,
       `line_spacing=${Math.round(st.size * 0.15)}`,
       `x=${st.x ?? "(w-tw)/2"}`,
-      `y=${st.y}`,
+      `y=${t.y ?? st.y}`,
       `alpha='${alpha}'`,
       `enable='between(t,${num(a)},${num(b)})'`,
     ];
@@ -246,7 +275,7 @@ function render(file) {
   }
   const fadeOut = e.fadeOut ?? 0.3;
   const vEnd = [...draws, fadeOut > 0 ? `fade=t=out:st=${num(total - fadeOut)}:d=${num(fadeOut)}` : null].filter(Boolean);
-  f.push(`[vc]${vEnd.length ? vEnd.join(",") : "null"}[vout]`);
+  f.push(`[${vLabel}]${vEnd.length ? vEnd.join(",") : "null"}[vout]`);
 
   // 効果音を重ねる
   const mix = [`[ac]volume=${num(e.volume ?? 1)}[base]`];
@@ -277,6 +306,7 @@ function render(file) {
   try {
     run("ffmpeg", [
       "-nostdin", "-v", "error", "-y", "-i", src,
+      ...(e.images ?? []).flatMap((im) => ["-loop", "1", "-framerate", String(FPS), "-t", num(total), "-i", path.resolve(MEDIA, im.file)]),
       "-filter_complex_script", graph, "-map", "[vout]", "-map", "[aout]",
       "-c:v", "libx264", "-crf", "20", "-preset", "medium", "-r", String(FPS),
       "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
