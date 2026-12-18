@@ -11,6 +11,8 @@
     "typecheck": "wrangler types && vue-tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.worker.json",
     "test": "vitest run",
     "dummy-videos": "bash scripts/make-dummy-videos.sh",
+    "videos": "node scripts/videos.mjs",
+    "edit": "node scripts/edit-video.mjs",
     "loadtest": "node scripts/loadtest.mjs",
     "smoke:vote": "node scripts/smoke-vote.mjs",
     "smoke:screen": "node scripts/smoke-screen.mjs",
