@@ -26,7 +26,12 @@ const check = (name, ok, detail = "") => results.push(`${ok ? "OK  " : "FAIL"} $
 // 動画は media/ の外に置かない（本物の動画に差し替えたあとに実行しても外へ出ないように）
 mkdirSync(join(CWD, "media/tmp"), { recursive: true });
 const partial = mkdtempSync(join(CWD, "media/tmp/screen-smoke-"));
-for (const f of readdirSync(VIDEOS)) if (f !== FILES[0]) cpSync(join(VIDEOS, f), join(partial, f));
+for (const f of readdirSync(VIDEOS)) if (f !== FILES[0] && !/^bgm\./i.test(f)) cpSync(join(VIDEOS, f), join(partial, f));
+// BGM（17章）の確認用：全部そろったフォルダの写しに、ダミーの bgm.m4a（2分のサイン波）を入れる
+const full = mkdtempSync(join(CWD, "media/tmp/screen-smoke-full-"));
+for (const f of readdirSync(VIDEOS)) if (!/^bgm\./i.test(f)) cpSync(join(VIDEOS, f), join(full, f));
+execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i", "sine=f=220:d=120", "-c:a", "aac", join(full, "bgm.m4a")]);
+cpSync(join(full, "bgm.m4a"), join(partial, "bgm.m4a"));
 
 const browser = await chromium.launch({ executablePath: exe, args: ["--autoplay-policy=no-user-gesture-required"] });
 const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, locale: "ja-JP" });
@@ -37,6 +42,12 @@ await ctx.addInitScript(() => {
   AudioContext.prototype.createOscillator = function () {
     window.__osc += 1;
     return orig.call(this);
+  };
+  // BGM は DOM に入れない Audio なので、play() したときに捕まえる
+  const play = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function () {
+    if (this.tagName === "AUDIO") window.__bgm = this;
+    return play.call(this);
   };
 });
 const page = await ctx.newPage();
@@ -56,6 +67,12 @@ const leaksFileName = async () => {
   return FILES.some((f) => t.includes(f));
 };
 const osc = () => page.evaluate(() => window.__osc);
+const bgmState = () =>
+  page.evaluate(() => {
+    const a = window.__bgm;
+    return a ? { on: !a.paused, vol: Math.round(a.volume * 100) / 100, t: Math.round(a.currentTime * 10) / 10 } : null;
+  });
+const near = (x, y) => Math.abs(x - y) < 0.03;
 const videoState = () =>
   page.evaluate(() => {
     const v = document.querySelector("video");
@@ -123,6 +140,8 @@ try {
   await page.waitForSelector(".file-stage");
   check("欠けた動画を ✗ で示す", (await page.locator(".file-stage:not(.ok)").count()) === 1);
   check("一覧にファイル名を出さない", !(await leaksFileName()));
+  check("BGM を見つけたことをロビーに出す", (await text()).includes("BGM ✓"));
+  check("ロビーではまだ BGM を流さない", (await bgmState()) === null);
   await shot("02-files-partial");
 
   // 音テスト：効果音1つと動画の冒頭3秒（画面には出さない）
@@ -137,6 +156,9 @@ try {
   // 1本目が欠けたまま再生 → 「1番の1本目が再生できません」
   drive("next"); // rules
   await page.waitForSelector("img[src='/rules.png']");
+  await page.waitForTimeout(1000);
+  const bRules = await bgmState();
+  check("ロビーから進んだら BGM を頭から流す", bRules?.on && near(bRules.vol, 0.6) && bRules.t < 3, JSON.stringify(bRules));
   await shot("03-rules");
   check("rules でルール画像と隅のQR", (await page.locator(".corner-qr svg").count()) === 1);
   drive("next"); // intro
@@ -148,10 +170,13 @@ try {
 
   // エラー表示のボタンから選び直す → その場で頭から再生
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("text=フォルダを選び直す")]);
-  await chooser.setFiles(VIDEOS);
+  await chooser.setFiles(full);
   await page.waitForFunction(() => document.querySelector("video").currentTime > 0.5, null, { timeout: 5000 });
   check("選び直すと再生が始まる", true);
   check("再生中にファイル名を出さない", !(await leaksFileName()));
+  await page.waitForTimeout(1000);
+  const bPlay = await bgmState();
+  check("動画の再生中は BGM を小さくし、選び直しても止めない", bPlay?.on && near(bPlay.vol, 0.12), JSON.stringify(bPlay));
   await shot("06-playing");
 
   // 字幕（stages.json の1番1本目に3秒からの字幕がある）
@@ -168,10 +193,13 @@ try {
   check("再読み込み後は鍵なしでも開ける（sessionStorage）", true);
   // ボタンから選ぶ（このクリックで音の準備をする。17章）
   const [chooser2] = await Promise.all([page.waitForEvent("filechooser"), page.click(".notice button:has-text('フォルダを選ぶ')")]);
-  await chooser2.setFiles(VIDEOS);
+  await chooser2.setFiles(full);
   await page.waitForFunction(() => document.querySelector("video").currentTime > 0.2, null, { timeout: 5000 });
   const t0 = (await videoState()).t;
   check("再読み込みからの復帰は頭から再生", t0 < 2, `t=${t0.toFixed(2)}`);
+  await page.waitForTimeout(1000);
+  const bReload = await bgmState();
+  check("再読み込みしても BGM は続きから", bReload?.on && bReload.t > 3 && near(bReload.vol, 0.12), JSON.stringify(bReload));
   const oPlay = await osc();
 
   // 最後まで再生 → videoEnded → prompt（最終フレームのまま暗転）
@@ -188,6 +216,19 @@ try {
   check("voting で最終フレームを残す", (await videoState()).src);
   await page.waitForTimeout(300);
   check("投票開始の音", (await osc()) > oPrompt, `osc ${oPrompt}→${await osc()}`);
+  await page.waitForTimeout(700);
+  const bVote = await bgmState();
+  check("投票中は BGM を元の大きさに戻す", bVote?.on && near(bVote.vol, 0.6), JSON.stringify(bVote));
+  await page.keyboard.press("b");
+  await page.waitForTimeout(200);
+  const bOff = await bgmState();
+  await page.keyboard.press("b");
+  await page.waitForTimeout(200);
+  const bOn = await bgmState();
+  check("B で BGM を止め、もう一度で続きから", !bOff.on && bOn.on && bOn.t >= bOff.t, `${JSON.stringify(bOff)} → ${JSON.stringify(bOn)}`);
+  await page.keyboard.press("ArrowUp");
+  await page.waitForTimeout(1000);
+  check("↑ で BGM の音量を上げる", near((await bgmState()).vol, 0.7), JSON.stringify(await bgmState()));
   const empty = await page.locator(".tug-anomaly").evaluate((e) => e.style.width);
   check("0票なら境目は中央", empty === "50%", empty);
   const votes = drive("votes", "8", "0.75");
@@ -267,6 +308,12 @@ try {
   check("全ステージクリアの音", (await osc()) > oEnd, `osc ${oEnd}→${await osc()}`);
   await shot("15-ending");
   check("ending", true);
+  check("終了画面でも BGM は流したまま", (await bgmState()).on);
+  drive("reset");
+  await page.waitForSelector(".is-lobby", { timeout: 5000 });
+  await page.waitForTimeout(300);
+  const bReset = await bgmState();
+  check("リセットでロビーに戻ったら BGM を止めて頭に戻す", !bReset.on && bReset.t === 0, JSON.stringify(bReset));
 } catch (e) {
   check("途中で失敗", false, String(e).split("\n")[0]);
   await shot("99-failed").catch(() => {});
@@ -275,6 +322,7 @@ try {
   console.log(results.join("\n"));
   await browser.close();
   rmSync(partial, { recursive: true, force: true });
+  rmSync(full, { recursive: true, force: true });
   drive("manualMode", '{"on":false}');
   drive("reset");
 }
