@@ -9,7 +9,7 @@
 // 素材の場所は MEDIA_DIR（既定 media）で変えられる。
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -258,8 +258,10 @@ function cmdCheck() {
     const dst = path.join(OUT, file);
     const cut = cuts.find((c) => c.out === file);
     let problem = null;
+    const edit = path.join(MEDIA, "edits", file.replace(/\.mp4$/, ".json"));
     if (!existsSync(dst)) problem = "動画がありません";
-    else if (!cut) problem = "cuts.csv にありません（ダミーのまま）";
+    else if (existsSync(edit)) problem = statSync(dst).mtimeMs < statSync(edit).mtimeMs ? "編集の指示書より古い（npm run edit で書き出し直す）" : null;
+    else if (!cut) problem = "cuts.csv にも media/edits/ にもありません（ダミーのまま）";
     else {
       const got = probe(dst).duration;
       const src = path.join(RAW, cut.file);
