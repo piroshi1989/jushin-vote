@@ -130,7 +130,7 @@ lobby → rules → intro → playing → prompt → voting → result → revea
 
 ## 7. 設定ファイル（`stages.json`）
 
-**本番の答え**：リポジトリは公開なので、本番の答えは git 対象外の `stages.prod.json` に書く（決定）。形は `stages.json` と同じ。このファイルがあれば、`npm run dev`・`npm run build`（`npm run deploy`）は Worker に `stages.json` の代わりにこちらを組み込み、ビルドの出力に「stages.prod.json（本番の答え）を使います」と出す（`vite.config.ts`）。`scripts/` の確認スクリプト（smoke・videos・dummy-videos）も同じ規則で読む（`scripts/stagesFile.mjs`）。単体テストと worker テストは `stages.json`（ダミー）のまま。開発サーバーは起動時に決めるので、置いたり消したりしたら起動し直す。`stages.json` はダミーの答えのまま残す
+**本番の答え**：リポジトリは公開なので、本番の答えは git 対象外の `stages.prod.json` に書く（決定）。形は `stages.json` と同じ。このファイルがあれば、`npm run dev`・`npm run build`（`npm run deploy`）は Worker に `stages.json` の代わりにこちらを組み込み、ビルドの出力に「stages.prod.json（本番の答え）を使います」と出す（`vite.config.ts`）。`scripts/` の確認スクリプト（smoke・videos・dummy-videos）も同じ規則で読む（`scripts/stagesFile.mjs`）。単体テストと worker テストは `stages.json`（ダミー）のまま。開発サーバーは起動時に決めるので、置いたり消したりしたら起動し直す。開発サーバーは同じ Wi‑Fi から開ける（`host: true`）ので、答えのファイル・`media/`・`dist/`・`.wrangler/`・`.dev.vars`・動画と音声は URL で渡さない（`server.fs.deny`。Worker へは仮想モジュールで渡し、画面の側では読めない）。`stages.json` はダミーの答えのまま残す
 
 ```json
 {

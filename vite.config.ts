@@ -8,6 +8,8 @@ import { defineConfig, type Plugin } from "vite";
 const PROD_STAGES = fileURLToPath(new URL("./stages.prod.json", import.meta.url));
 const DUMMY_STAGES = fileURLToPath(new URL("./stages.json", import.meta.url));
 const VIRTUAL = "\0jushin-stages";
+/** このリポジトリの場所（fs.deny をこの直下に限るため。node_modules の dist などを止めない） */
+const ROOT = fileURLToPath(new URL(".", import.meta.url)).replace(/\\/g, "/").replace(/\/$/, "");
 
 /**
  * Worker（worker/config.ts）が読む stages.json を、stages.prod.json があればそちらに差し替える。
@@ -19,6 +21,8 @@ function prodStages(): Plugin {
   return {
     name: "jushin-prod-stages",
     enforce: "pre",
+    // Worker の側だけ。画面の側（client）で /@id/__x00__jushin-stages を開いても答えを返さない
+    applyToEnvironment: (env) => env.config.consumer === "server",
     resolveId(source, importer) {
       if (source !== "../stages.json" || !importer?.replace(/\\/g, "/").split("?")[0].endsWith("/worker/config.ts")) return null;
       return VIRTUAL;
@@ -39,7 +43,21 @@ export default defineConfig({
   server: {
     // WSL2 で起動して Windows の Chrome や同じ Wi‑Fi のスマホから開けるようにする
     host: true,
-    // 同じ Wi‑Fi の誰かが /stages.prod.json?raw などで答えを取れないようにする（Worker への組み込みには影響しない）
-    fs: { deny: ["stages.json", "stages.prod.json", "**/stages*.json"] },
+    // 同じ Wi‑Fi の誰かが URL で答え・動画・鍵を取れないようにする（/stages.prod.json?raw、/media/…、/dist/… など）。
+    // Worker への答えの組み込みは上の仮想モジュールなので、ここで拒否しても影響しない
+    fs: {
+      deny: [
+        ".env",
+        ".env.*",
+        "*.{crt,pem}",
+        "**/.dev.vars*",
+        "**/stages*.json",
+        `${ROOT}/media/**`,
+        `${ROOT}/dist/**`,
+        `${ROOT}/.wrangler/**`,
+        `${ROOT}/.claude/**`,
+        "**/*.{mp4,mov,webm,mp3,m4a,wav,ogg,opus,flac}",
+      ],
+    },
   },
 });
