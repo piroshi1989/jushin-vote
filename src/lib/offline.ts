@@ -3,6 +3,8 @@
 // （古い画面が残る心配を、混んだ Wi‑Fi のスマホに持ち込まないため）。
 // 一度オンラインで /screen を開けば、それ以降は回線がなくても開ける。
 
+import { endingImageUrl } from "./endingImage";
+
 export function registerOfflineCache(): void {
   // Service Worker は https か localhost でしか使えない（WSL2 の IP を http で開いたときなど）
   if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
@@ -22,6 +24,8 @@ export function registerOfflineCache(): void {
       const urls = [...new Set([
         new URL("/title.png", location.origin).href,
         new URL("/rules.png", location.origin).href,
+        // 終了画面の背景（置いたときだけ）。ending まで一度も映さずに回線が切れても出せるように
+        ...(endingImageUrl ? [new URL(endingImageUrl, location.origin).href] : []),
         ...loaded,
       ])];
       reg.active?.postMessage({ type: "cache-urls", urls });

@@ -112,6 +112,9 @@ drive("jump", JSON.stringify({ stageNo: 7, attemptNo: 1 }));
 await A.waitForSelector("text=動画のあとに投票します", { timeout: 6000 });
 drive("skip");
 await A.waitForSelector("text=全ステージクリア");
+await A.waitForFunction(() => document.querySelector("img.ending-picture")?.naturalWidth > 0);
+check("スマホの終了画面に背景画像", true);
+check("終了画面に文字入りの画像（切らずに表示）と参加のお礼", (await A.locator("img.ending-picture").evaluate((i) => Math.abs(i.getBoundingClientRect().width / i.getBoundingClientRect().height - 720 / 405) < 0.05)) && (await text(A)).includes("ご参加ありがとうございました"));
 await shot(A, "11-ending");
 check("ending", true);
 

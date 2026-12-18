@@ -5,6 +5,7 @@ import type { ServerMessage } from "../../shared/protocol";
 import type { Choice, RoomView } from "../../shared/types";
 import { type ConnStatus, RoomConnection, wsUrl } from "../lib/connection";
 import { getDeviceId } from "../lib/deviceId";
+import { endingMobileImageUrl } from "../lib/endingImage";
 import { secondsLeft, useServerClock } from "../lib/serverClock";
 import { canVote, choose, initialVoteState, onReply, onView, resendIfDue, type VoteState } from "../lib/voteMachine";
 import { useWakeLock } from "../lib/wakeLock";
@@ -210,10 +211,18 @@ const resultLines = computed(() => {
         <p v-if="resultLines.mine" class="mine">{{ resultLines.mine }}</p>
       </div>
 
-      <div v-else-if="phase === 'ending'" class="center">
-        <p class="big">全ステージクリア</p>
-        <p class="rule">ありがとうございました</p>
-      </div>
+      <section v-else-if="phase === 'ending'" class="center phone-ending" aria-labelledby="ending-title">
+        <!-- 終了画像は文字入り（全ステージクリア・お大事に）。切らずにそのまま出し、お礼だけ添える -->
+        <template v-if="endingMobileImageUrl">
+          <h1 id="ending-title" class="sr-only">全ステージクリア これにて終了です。お大事になさってくださいませ</h1>
+          <img class="ending-picture" :src="endingMobileImageUrl" alt="" width="720" height="405" />
+        </template>
+        <template v-else>
+          <h1 id="ending-title" class="big">全ステージクリア</h1>
+          <p class="ending-wish">お大事に。</p>
+        </template>
+        <p class="ending-thanks">ご参加ありがとうございました</p>
+      </section>
     </div>
   </main>
 </template>
@@ -287,6 +296,43 @@ const resultLines = computed(() => {
   font-size: 1.05rem;
   font-weight: 700;
   min-height: 1.5em;
+}
+
+/* 終了：文字入りの終了画像を切らずに幅いっぱいに出し、下にお礼。画像がなければ文字だけ */
+.phone-ending {
+  gap: 16px;
+  padding: 18px 0 24px;
+}
+.ending-picture {
+  display: block;
+  width: min(100%, 40rem);
+  height: auto;
+  border-radius: 12px;
+  box-shadow: 0 5px 0 var(--black);
+}
+.ending-wish {
+  margin: 0;
+  padding: 6px 14px 6px 20px;
+  border-radius: 12px;
+  background: var(--white);
+  box-shadow: 0 5px 0 var(--black);
+  font-size: clamp(1.4rem, 6vw, 1.7rem);
+  font-weight: 900;
+}
+.ending-thanks {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.6;
+  text-wrap: balance;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 /* 案内板 */
