@@ -298,6 +298,8 @@ try {
   const ticks = (await osc()) - oTick;
   check("残り5秒から1秒ごとに刻む", ticks >= 3 && ticks <= 4, `${ticks}回`);
 
+  // 締め切り（Alarm）と同時に送ると rev が合わず捨てられるので、結果が出てから飛ぶ
+  await page.waitForSelector(".is-result", { timeout: 8000 });
   drive("jump", JSON.stringify({ stageNo: 7, attemptNo: 1 }));
   await page.waitForTimeout(2500);
   const oEnd = await osc();
