@@ -1,4 +1,4 @@
-# 「1484受診」投票アプリ 仕様書（v3.14）
+# 「1484受診」投票アプリ 仕様書（v3.15）
 
 Claude Code向けの実装仕様。リポジトリ直下に置き、このファイルを読んでから作業を始める。
 
@@ -129,6 +129,8 @@ lobby → rules → intro → playing → prompt → voting → result → revea
 - 字幕：`stages.json` の `captions`（秒とテキスト）を動画の下部に重ねる。セリフだけの異変が会場で聞き取れないときの保険
 
 ## 7. 設定ファイル（`stages.json`）
+
+**本番の答え**：リポジトリは公開なので、本番の答えは git 対象外の `stages.prod.json` に書く（決定）。形は `stages.json` と同じ。このファイルがあれば、`npm run dev`・`npm run build`（`npm run deploy`）は Worker に `stages.json` の代わりにこちらを組み込み、ビルドの出力に「stages.prod.json（本番の答え）を使います」と出す（`vite.config.ts`）。`scripts/` の確認スクリプト（smoke・videos・dummy-videos）も同じ規則で読む（`scripts/stagesFile.mjs`）。単体テストと worker テストは `stages.json`（ダミー）のまま。開発サーバーは起動時に決めるので、置いたり消したりしたら起動し直す。`stages.json` はダミーの答えのまま残す
 
 ```json
 {
@@ -505,7 +507,7 @@ ffmpeg -ss 3.0 -to 28.5 -i media/raw/stage1/IMG_0012.MOV \
 | 環境 | 起動 | 鍵 |
 | --- | --- | --- |
 | ローカル | `npm run dev`（Vite と Cloudflare の Vite プラグイン） | `.dev.vars` の `ADMIN_KEY` |
-| 本番 | `npm run deploy`（ビルドして `wrangler deploy`） | `wrangler secret put ADMIN_KEY` |
+| 本番 | `npm run deploy`（ビルドして `wrangler deploy`）。`stages.prod.json` を置いてから行い、出力に「本番の答えを使います」が出ることを見る | `wrangler secret put ADMIN_KEY` |
 
 - `wrangler.jsonc` に書くこと：SQLite の Durable Object（`new_sqlite_classes`）、静的ファイルの配信（`not_found_handling` は `single-page-application`）、`/ws` と `/api/*` を先に Worker へ通す設定（`run_worker_first`）、ログの有効化（`observability`）。書き方は実装時に最新ドキュメントで確かめる
 - 部屋（Durable Object）は固定の名前で1つだけ作る
@@ -549,12 +551,13 @@ ffmpeg -ss 3.0 -to 28.5 -i media/raw/stage1/IMG_0012.MOV \
 | 時間の実測 | 参加の待ち2分、ルール説明30秒、1ラウンド75秒の仮定をリハで測り直し、18章の表と `roundSecEstimate` を直す | リハ |
 | 投票時間 | 持ち時間が13分になったので10秒にする（決定）。本番の `stages.json` で `votingSec` を10にする | 12/19 |
 | 未確認の技術事項 | 13〜15章で「未確認」とした点 | 実装時 |
-| 本番の `stages.json` | リポジトリは GitHub の公開リポジトリ。本番の答えを書いた `stages.json` をコミットすると、本番前に答えが公開される。本番用はコミットしない仕組み（例：本番用を git 対象外の別ファイルにし、ビルド時にそちらを読む）を決める | 12/15 |
+| 本番の `stages.json` | git 対象外の `stages.prod.json` に書き、ビルド時にそちらを読む（決定。7章）。残りは中身（答え・動画の並び）を書くこと | 12/19 |
 | 動画の並び | 本番の `stages.json` で、各場面の1回目の「異変あり・なし」を規則的にしない（7章）。やり直しの並びにも注意する：各場面が「異変なし1本・異変あり2本」だと、1本目の答えが分かった時点で2本目以降が読める（1本目が「なし」なら残りは必ず「あり」）。場面によって「あり2本・なし1本」以外の組み合わせにするかを撮影内容と合わせて決める | 12/15 |
 | WowTalk のアプリ内ブラウザ | URL を WowTalk で配る場合、そのアプリ内ブラウザで `/vote` が開けて投票できるか（WebSocket、画面復帰後の再接続、localStorage）を iPhone と Android の実機で確かめる。だめなら「Safari／Chrome で開いてください」と案内する | リハ |
 
 ## 23. 変更履歴
 
+- v3.15（2026-12-19）：本番の答えは git 対象外の `stages.prod.json` に書き、あればビルドと開発サーバーがそちらを組み込む（7・20・22章）
 - v3.14（2026-12-19）：`/screen` に BGM を足す（動画と同じフォルダの `bgm.mp3` など。動画の再生中だけ小さくする。B・↑・↓ キー）。投票時間を10秒に決める（17・8・21・22章）
 - v3.13（2026-12-16）：動画の確認と一括変換のスクリプト（`npm run videos`）を足す。動画が1〜2本の場面の扱いを書く（10章）
 

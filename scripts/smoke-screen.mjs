@@ -4,6 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } fro
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright-core";
+import { loadStages } from "./stagesFile.mjs";
 
 const BASE = process.env.BASE ?? "http://localhost:5173";
 const OUT = process.env.SHOTS ?? "media/shots"; // media/ は git に入らない
@@ -13,7 +14,7 @@ const VIDEOS = join(CWD, "media/videos");
 const exe = process.env.CHROME_PATH ?? `${process.env.HOME}/.cache/ms-playwright/chromium-1254/chrome-linux64/chrome`;
 const KEY = readFileSync(join(CWD, ".dev.vars"), "utf8").match(/^ADMIN_KEY=(.*)$/m)[1].trim();
 
-const cfg = JSON.parse(readFileSync(join(CWD, "stages.json"), "utf8"));
+const cfg = loadStages();
 const ANSWER = cfg.stages[0].attempts[0].answer;
 const FILES = cfg.stages.flatMap((s) => s.attempts.map((a) => a.file));
 
