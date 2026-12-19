@@ -15,7 +15,8 @@
 //     { "from": 9.0, "to": 15.0, "speed": 2, "mute": true },          // 2倍速、音なし
 //     { "from": 15.0, "to": 18.0, "zoom": [0.55, 0.40, 2.0] },        // 中心(横,縦 0〜1)と倍率で寄ったまま
 //     { "from": 18.0, "to": 21.0, "zoomIn": [0.55, 0.40, 2.0] },      // 等倍からその倍率へ寄っていく
-//     { "freeze": 20.5, "dur": 1.2, "zoom": [0.5, 0.4, 1.6] }         // その瞬間で止める（音なし）
+//     { "freeze": 20.5, "dur": 1.2, "zoom": [0.5, 0.4, 1.6] },        // その瞬間で止める（音なし）
+//     { "from": 37.5, "to": 58.5, "speed": 6, "dance": { "bpm": 120 } } // 踊っている人の目線：拍に合わせて左右に揺れ、上下に弾む
 //   ],
 //   "texts": [                              // 秒は書き出した動画の時刻
 //     { "at": 0.3, "dur": 2.5, "text": "受付にて", "style": "telop" } // telop | big | red | note | caption
@@ -146,6 +147,11 @@ function validate(e, info, file) {
       }
     }
   }
+  for (const [i, c] of e.clips.entries()) {
+    if (!c.dance) continue;
+    const d = c.dance === true ? {} : c.dance;
+    if (!((d.angle ?? 0.1) <= 0.12 && (d.amp ?? 70) <= 80 && (d.bpm ?? 120) > 0)) errs.push(`clips[${i}].dance は angle 0.12・amp 80 まで、bpm は正の数`);
+  }
   for (const [i, t] of (e.texts ?? []).entries()) {
     if (!STYLES[t.style ?? "telop"]) errs.push(`texts[${i}].style が不明: ${t.style}`);
     if (!(t.at >= 0 && t.dur > 0) || typeof t.text !== "string") errs.push(`texts[${i}] は at・dur・text が要ります`);
@@ -218,6 +224,20 @@ function render(file) {
       vf.push(
         "scale=3840:2160",
         `zoompan=z='${z}':x='max(0,min(iw-iw/zoom,${num(cx)}*iw-iw/zoom/2))':y='max(0,min(ih-ih/zoom,${num(cy)}*ih-ih/zoom/2))':d=1:s=1920x1080:fps=${FPS}`,
+      );
+    }
+    if (c.dance) {
+      // 踊っている人の目線。2拍で左右に1往復揺れ（傾き＋横ずれ）、1拍ごとに上下に弾む。
+      // 1.4倍に広げてから回して切り出すので、黒い縁は出ない（傾き0.12・ずれ80px まで）
+      const d = c.dance === true ? {} : c.dance;
+      const beat = (d.bpm ?? 120) / 60;
+      const ang = d.angle ?? 0.1;
+      const amp = d.amp ?? 70;
+      const sway = `sin(PI*${num(beat)}*t)`;
+      vf.push(
+        "scale=2688:1512",
+        `rotate=a='${num(ang)}*${sway}':ow=iw:oh=ih:c=black`,
+        `crop=w=1920:h=1080:x='384+${num(amp)}*${sway}':y='216+${num(amp / 2)}-${num(amp)}*abs(${sway})'`,
       );
     }
     vf.push("setsar=1", "format=yuv420p");
